@@ -1,0 +1,166 @@
+rules_version = '2';
+// Quiet Proof stores no documents in the cloud. Only:
+//  - passports/{id} + passportStatus/{id}: a random id, its expiry and whether the owner revoked the link
+//  - confirmations/{id}: client confirmation requests (added by the client confirmation feature)
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isDate(s) { return s is string && s.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$'); }
+    function validId(id) { return id.size() >= 20 && id.size() <= 40 && id.matches('^[A-Za-z0-9_-]+$'); }
+
+    // Ownership record: only the owner can read it; nobody can change or delete it.
+    match /passports/{id} {
+      allow get: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow list, update, delete: if false;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/passportStatus/$(id));
+    }
+    // Public status: anyone holding the link can read it; nobody can list.
+    match /passportStatus/{id} {
+      allow get: if true;
+      allow list, delete: if false;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['revoked', 'expires', 'oneTime', 'openedAt'])
+        && request.resource.data.revoked == false && isDate(request.resource.data.expires)
+        && request.resource.data.get('oneTime', false) is bool && request.resource.data.get('openedAt', null) == null
+        && getAfter(/databases/$(database)/documents/passports/$(id)).data.owner == request.auth.uid;
+      // The owner may revoke. Anyone opening the link may record, once, the time it was first opened (nothing else).
+      allow update: if (request.auth != null
+          && get(/databases/$(database)/documents/passports/$(id)).data.owner == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['revoked'])
+          && request.resource.data.revoked == true)
+        || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['openedAt'])
+          && resource.data.revoked == false
+          && resource.data.get('openedAt', null) == null
+          && request.resource.data.openedAt == request.time);
+    }
+    // Client confirmations: created by the freelancer (owner); read and answered ONCE by whoever holds the link.
+    match /confirmations/{id} {
+      allow get: if true;
+      allow list, delete: if false;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt', 'amount', 'currency', 'month', 'workTitle', 'fromName', 'clientEmailType', 'status', 'paid', 'work', 'quote'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.amount is number && request.resource.data.amount > 0 && request.resource.data.amount < 10000000
+        && request.resource.data.currency is string && request.resource.data.currency.matches('^[A-Z]{3}$')
+        && request.resource.data.month is string && request.resource.data.month.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+        && request.resource.data.workTitle is string && request.resource.data.workTitle.size() > 0 && request.resource.data.workTitle.size() <= 80
+        && request.resource.data.fromName is string && request.resource.data.fromName.size() <= 40
+        && request.resource.data.clientEmailType in ['company', 'personal']
+        && request.resource.data.status == 'pending' && request.resource.data.paid == null && request.resource.data.work == null
+        && request.resource.data.quote == '';
+      // One answer, by the link holder, only these fields.
+      allow update: if resource.data.status == 'pending'
+        && (request.auth == null || request.auth.uid != resource.data.owner)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paid', 'work', 'quote', 'status', 'answeredAt'])
+        && request.resource.data.paid is bool && request.resource.data.work is bool
+        && request.resource.data.quote is string && request.resource.data.quote.size() <= 140
+        && request.resource.data.answeredAt == request.time
+        && request.resource.data.status == (request.resource.data.paid && request.resource.data.work ? 'confirmed' : (request.resource.data.paid ? 'payment-only' : 'declined'));
+    }
+    // Phone photo relay: a random id owned by the laptop's anonymous user. The phone (no account) may leave locked photos
+    // for 15 minutes; only the owner can read and delete them. The data is AES-GCM ciphertext: the key is never sent.
+    // Set a TTL policy on the field "expireAt" (collection groups relays and items) so leftovers are deleted within a day.
+    match /relays/{id} {
+      allow get, delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow list, update: if false;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt', 'expireAt'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.expireAt is timestamp && request.resource.data.expireAt < request.time + duration.value(25, 'h');
+      match /items/{item} {
+        function relay() { return get(/databases/$(database)/documents/relays/$(id)).data; }
+        allow get, list, delete: if request.auth != null && relay().owner == request.auth.uid;
+        allow update: if false;
+        allow create: if validId(item)
+          && exists(/databases/$(database)/documents/relays/$(id))
+          && request.time < relay().createdAt + duration.value(15, 'm')
+          && request.resource.data.keys().hasOnly(['iv', 'data', 'type', 'createdAt', 'expireAt'])
+          && request.resource.data.expireAt is timestamp && request.resource.data.expireAt < request.time + duration.value(25, 'h')
+          && request.resource.data.iv is string && request.resource.data.iv.size() == 16
+          && request.resource.data.data is string && request.resource.data.data.size() <= 950000
+          && request.resource.data.type == 'image/jpeg'
+          && request.resource.data.createdAt == request.time;
+      }
+    }
+    // Review rooms (accountant-room): the freelancer's OWN accountant looks at chosen items for a limited time. Items and notes
+    // are locked on the device (AES-GCM); the key is only in the link fragment, so the server stores scrambled data only.
+    // Reading needs the random room id (the link); writing items needs the owner; notes (marks, chat) need an open room.
+    // Set a TTL policy on "expireAt" for the collection groups reviewRooms, items and notes so expired rooms are deleted.
+    match /reviewRooms/{id} {
+      allow get: if true;
+      allow list, update: if false;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt', 'expireAt', 'status'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.status == 'open'
+        && request.resource.data.expireAt is timestamp && request.resource.data.expireAt < request.time + duration.value(169, 'h');
+      function room() { return get(/databases/$(database)/documents/reviewRooms/$(id)).data; }
+      function roomOpen() { return room().status == 'open' && request.time < room().expireAt; }
+      function sealed() {
+        return request.resource.data.keys().hasOnly(['iv', 'data', 'by', 'createdAt', 'expireAt'])
+          && request.resource.data.iv is string && request.resource.data.iv.size() == 16
+          && request.resource.data.data is string && request.resource.data.createdAt == request.time
+          && request.resource.data.expireAt == room().expireAt;
+      }
+      match /items/{item} {
+        allow get, list: if roomOpen() || (request.auth != null && room().owner == request.auth.uid);
+        allow delete: if request.auth != null && room().owner == request.auth.uid;
+        allow update: if false;
+        allow create: if validId(item) && request.auth != null && room().owner == request.auth.uid && roomOpen()
+          && sealed() && !('by' in request.resource.data) && request.resource.data.data.size() <= 900000;
+      }
+      match /notes/{note} {
+        allow get, list: if roomOpen() || (request.auth != null && room().owner == request.auth.uid);
+        allow delete: if request.auth != null && room().owner == request.auth.uid;
+        allow update: if false;
+        // "by" is plaintext and checked here: only the room's owner may write as "owner"; everyone else is a "guest".
+        allow create: if validId(note) && roomOpen() && sealed() && request.resource.data.data.size() <= 6000
+          && (request.resource.data.by == 'guest' || (request.resource.data.by == 'owner' && request.auth != null && room().owner == request.auth.uid));
+      }
+    }
+    // Income requests (landlord-request): a requester creates the terms; the freelancer answers ONCE with a yes/no, evidence
+    // counts and the signed answer (a passport link code). No documents; amounts only if the freelancer chose "exact".
+    match /incomeRequests/{id} {
+      allow get: if true;
+      allow list: if false;
+      allow delete: if request.auth != null && resource.data.owner == request.auth.uid;
+      allow create: if request.auth != null && validId(id)
+        && request.resource.data.keys().hasOnly(['owner', 'createdAt', 'role', 'minIncome', 'currency', 'months', 'rent', 'status', 'answer', 'evidence', 'passport'])
+        && request.resource.data.owner == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.role in ['landlord', 'lender', 'client', 'other']
+        && request.resource.data.minIncome is int && request.resource.data.minIncome > 0 && request.resource.data.minIncome < 10000000
+        && request.resource.data.currency in ['USD', 'EUR', 'GBP']
+        && request.resource.data.months in [3, 6, 12]
+        && (request.resource.data.rent == null || (request.resource.data.rent is int && request.resource.data.rent > 0 && request.resource.data.rent < 1000000))
+        && request.resource.data.status == 'open' && request.resource.data.answer == null
+        && request.resource.data.evidence == null && request.resource.data.passport == null;
+      // One answer (or a decline) by the link holder, never by the requester; only these fields.
+      allow update: if resource.data.status == 'open'
+        && (request.auth == null || request.auth.uid != resource.data.owner)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'answer', 'evidence', 'passport', 'answeredAt'])
+        && request.resource.data.answeredAt == request.time
+        && ((request.resource.data.status == 'answered' && request.resource.data.answer is bool
+              && request.resource.data.evidence is map
+              && request.resource.data.evidence.keys().hasOnly(['statements', 'payments', 'crossChecked', 'clientConfirmed', 'documented'])
+              && request.resource.data.evidence.statements is int && request.resource.data.evidence.statements >= 0 && request.resource.data.evidence.statements < 10000
+              && request.resource.data.evidence.payments is int && request.resource.data.evidence.payments >= 0 && request.resource.data.evidence.payments < 100000
+              && request.resource.data.evidence.crossChecked is int && request.resource.data.evidence.crossChecked >= 0 && request.resource.data.evidence.crossChecked < 100000
+              && request.resource.data.evidence.clientConfirmed is int && request.resource.data.evidence.clientConfirmed >= 0 && request.resource.data.evidence.clientConfirmed < 100000
+              && request.resource.data.evidence.documented is int && request.resource.data.evidence.documented >= 0 && request.resource.data.evidence.documented < 100000
+              && request.resource.data.passport is string && request.resource.data.passport.size() > 0 && request.resource.data.passport.size() <= 6000)
+          || (request.resource.data.status == 'declined' && request.resource.data.answer == null
+              && request.resource.data.evidence == null && request.resource.data.passport == null));
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

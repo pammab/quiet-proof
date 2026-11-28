@@ -4,9 +4,12 @@
   "description": "Quiet Proof: freelancers prove their income and their work without exposing their documents or their clients secrets. Documents are read on device with Gemini Nano.",
   "type": "module",
   "scripts": {
-    "test": "node web/engine/test.mjs",
-    "start": "npx --yes serve web -l 5000"
+    "test": "node tools/test.mjs",
+    "start": "npx --yes serve web -l 5000",
+    "smoke": "node tools/smoke.mjs"
   },
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20"
+  },
   "license": "MIT"
 }
