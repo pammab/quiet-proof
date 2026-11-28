@@ -32,7 +32,7 @@ export function openBooks(ctx, { docsCount = 0, opener = null } = {}) {
 
     <section aria-labelledby="bk-own"><h3 class="sub" id="bk-own">${th("Your own accountant")}</h3>
       <p>${th("Invite them to a private, time-limited **review room**: the items you pick are locked on this device, and they mark each one “OK” or ask a question.")}</p>
-      <div class="btn-row"><a class="btn" href="#extras" data-room>${icon("person")}${th("Invite my accountant")}</a></div>
+      <div class="btn-row"><a class="btn" href="#money-accountant" data-room>${icon("person")}${th("Invite my accountant")}</a></div>
       <p class="small muted">${th("You and your accountant settle payment yourselves, outside Quiet Proof.")}</p></section>
 
     <section aria-labelledby="bk-find"><h3 class="sub" id="bk-find">${th("Other places to find one")}</h3>
@@ -72,7 +72,9 @@ export function openBooks(ctx, { docsCount = 0, opener = null } = {}) {
     if (e.target.closest("[data-x]")) return d.close();
     if (e.target.closest("[data-room]")) {
       leaving = true; d.close();
-      setTimeout(() => { const c = document.getElementById("rr-card"); if (c) { c.scrollIntoView({ block: "start" }); c.querySelector("h2")?.setAttribute("tabindex", "-1"); c.querySelector("h2")?.focus(); } }, 500);
+      // Money → Accountant renders after the hash change: wait for the review room card, then land on it.
+      const go = (n) => { const c = document.getElementById("rr-card"); if (c) { c.scrollIntoView({ block: "start" }); c.querySelector("h2")?.setAttribute("tabindex", "-1"); c.querySelector("h2")?.focus(); } else if (n > 0) setTimeout(() => go(n - 1), 200); };
+      setTimeout(() => go(30), 300);
       return;
     }
     if (e.target.closest("[data-market]")) { leaving = true; d.close(); return; }

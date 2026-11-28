@@ -82,6 +82,13 @@ export function render(root, ctx) {
   root._docs = mountDocs(root.querySelector("#docs-slot"), ctx);
   root.querySelector("#start-demo").onclick = () => startDemo(root, ctx);
   onDevice(root, ctx);
+  if (ctx.sampleOnOpen) { ctx.sampleOnOpen = false; startDemo(root, ctx); } // asked for from the welcome screen
+}
+
+/** "See it with Ana's sample" from another screen (the welcome screen): open the passport and run the same sample flow. */
+export function openSample(ctx) {
+  ctx.sampleOnOpen = true;
+  ctx.go("passport");
 }
 
 /**

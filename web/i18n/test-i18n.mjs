@@ -41,14 +41,18 @@ export const TRANSLATED = ["verify.js", "confirm.js", "request.js", "passport/re
   "views/triage.js", "views/contract.js", "views/scope.js", "views/jobs.js", "views/phone-capture.js", "cloud/receipt.js",
   // languages-6: "Translate on this device" for English text from AI or from outside (the translated text itself comes
   // from the browser's translator on this device, never from these dictionaries)
-  "i18n/translate.js", "i18n/translate-ui.js"];
+  "i18n/translate.js", "i18n/translate-ui.js",
+  // the "Jump to" menu of the long pages (its options are the cards' own headings, already translated)
+  "views/jump.js"];
 // languages-9: messages written by the checking code itself. Each English message has a twin whose template is written
 // as say("…") in these files (views show it with msg()); i18n/test-messages.mjs checks that each twin gives the English back.
 export const CODED = ["checks/crosscheck.js", "checks/tamper.js", "engine/month.js", "engine/strength.js", "engine/timeline.js", "intake/messages.js"];
 // App views whose title and lead (export const title / lead) are translated; the shell shows them with t().
 export const TITLED = ["views/passport.js", "views/trust.js", "views/portfolio.js", "views/confirmations.js", "views/extras.js",
   "views/work.js", "views/clients.js", "views/invoices.js", "views/time.js",
-  "views/news.js", "views/marketplace.js", "views/settings.js", "views/model.js", "views/request.js"];
+  "views/news.js", "views/marketplace.js", "views/settings.js", "views/model.js", "views/request.js",
+  // the Money area's sub-pages (Taxes, Reminders, Accountant; their cards come from views/extras.js)
+  "views/money-taxes.js", "views/money-reminders.js", "views/money-accountant.js"];
 // Keys passed through a variable (link reasons from passport/link.js).
 export const EXTRA = ["This link is incomplete or damaged.", "The passport data in this link cannot be read.", "The signature does not match: the content was changed after it was signed.",
   "The answer is missing.", "The signature is not valid.",

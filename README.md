@@ -28,7 +28,7 @@ Try it: **[hosted URL — to be added]** · without Gemini Nano: add `?mock=1` (
   requests, and a job post check for warning signs.
 - **Money** — safe-to-spend this month, set-aside pots, a quarterly tax estimate, payment reminders for late invoices,
   a pack and a private review room for your accountant. All amounts are computed by tested code.
-- **Grow** — industry news for your sectors, with a sector label on every item (from public news services your browser
+- **News** — industry news for your sectors, with a sector label on every item (from public news services your browser
   reads after you agree to the exact search words).
 - **Privacy log** — every AI call says where it ran (on this device or in the cloud) and, for the cloud, exactly what was sent.
 - **Works offline** after the first visit (service worker) for reading, checks and passports; finding words in portfolio

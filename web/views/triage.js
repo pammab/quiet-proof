@@ -143,7 +143,7 @@ export function mountTriage(slot, ctx) {
     else if (r.action === "jobs") { if (go("jb-card", "jb-posts") !== false) snackbar(tr("Message copied into the job post check.")); }
     else if (r.action === "reminders") {
       if (getSettings().remindersOn === false) { snackbar(tr("Payment reminders are off. Turn them on in Profile & settings.")); return; }
-      location.hash = "#extras"; // the Money area
+      location.hash = "#money-reminders"; // Money → Reminders
       const wait = (n) => { const c = document.getElementById("rm-card"); if (c) { c.scrollIntoView({ block: "start" }); const h = c.querySelector("h2"); h?.setAttribute("tabindex", "-1"); h?.focus(); } else if (n > 0) setTimeout(() => wait(n - 1), 200); };
       wait(30);
     }

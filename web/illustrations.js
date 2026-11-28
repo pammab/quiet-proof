@@ -80,6 +80,44 @@ export const openCode = () => svg(220, 140, `
   <circle cx="178" cy="104" r="2.6" fill="var(--on-primary)"/>`);
 
 /**
+ * The welcome screen's hero: a passport card guarded by a shield, with coins, a small income chart and a signed-link
+ * pill around it, on soft shapes in the area colours (each colour in its own corner, never in a row).
+ */
+export const welcomeHero = () => svg(360, 260, `
+  <circle cx="286" cy="70" r="58" fill="var(--blue-container)"/>
+  <rect x="14" y="146" width="132" height="102" rx="44" fill="var(--green-container)"/>
+  <circle cx="58" cy="40" r="16" fill="var(--amber-container)"/>
+  <circle cx="330" cy="214" r="12" fill="var(--coral-container)"/>
+  <path d="M126 222c44 30 104 30 142-4" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-dasharray="1 7" stroke-linecap="round" opacity=".7"/>
+  <rect x="92" y="60" width="188" height="128" rx="18" fill="var(--il-card)" stroke="var(--outline-variant)" stroke-width="1.5"/>
+  <path d="M92 78a18 18 0 0 1 18-18h152a18 18 0 0 1 18 18v12H92z" fill="var(--primary)"/>
+  <rect x="140" y="70" width="64" height="8" rx="4" fill="var(--on-primary)" opacity=".85"/>
+  <rect x="212" y="70" width="40" height="8" rx="4" fill="var(--on-primary)" opacity=".45"/>
+  <circle cx="132" cy="126" r="21" fill="var(--primary-container)"/>
+  <circle cx="132" cy="120" r="7" fill="var(--primary)" opacity=".6"/><path d="M118 138a14 9 0 0 1 28 0z" fill="var(--primary)" opacity=".6"/>
+  <rect x="166" y="106" width="92" height="8" rx="4" fill="var(--surface-highest)"/>
+  <rect x="166" y="122" width="62" height="8" rx="4" fill="var(--surface-highest)"/>
+  <rect x="166" y="150" width="12" height="20" rx="3" fill="var(--green)" opacity=".45"/>
+  <rect x="184" y="142" width="12" height="28" rx="3" fill="var(--green)" opacity=".65"/>
+  <rect x="202" y="146" width="12" height="24" rx="3" fill="var(--green)" opacity=".55"/>
+  <rect x="220" y="136" width="12" height="34" rx="3" fill="var(--green)"/>
+  <circle cx="258" cy="156" r="14" fill="var(--primary)"/>
+  <path d="m251 156 5 5 9-9" fill="none" stroke="var(--on-primary)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M60 64 92 76v24c0 20-13 36-32 44-19-8-32-24-32-44V76z" fill="var(--primary)" stroke="var(--il-card)" stroke-width="4" stroke-linejoin="round"/>
+  <path d="m46 104 10 10 19-20" fill="none" stroke="var(--on-primary)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g stroke="var(--amber)" stroke-width="2">
+    <path d="M70 214v10a24 8 0 0 0 48 0v-10" fill="var(--amber-container)"/><ellipse cx="94" cy="214" rx="24" ry="8" fill="var(--amber-container)"/>
+    <path d="M70 200v10a24 8 0 0 0 48 0v-10" fill="var(--amber-container)"/><ellipse cx="94" cy="200" rx="24" ry="8" fill="var(--amber-container)"/>
+    <path d="M70 186v10a24 8 0 0 0 48 0v-10" fill="var(--amber-container)"/><ellipse cx="94" cy="186" rx="24" ry="8" fill="var(--amber-container)"/>
+  </g>
+  <rect x="240" y="196" width="104" height="34" rx="17" fill="var(--il-card)" stroke="var(--outline-variant)" stroke-width="1.5"/>
+  <circle cx="258" cy="213" r="11" fill="var(--blue)"/>
+  <path d="M254 214.5l7-7M252.5 211l-1.5 1.5a3 3 0 0 0 4.2 4.2l1.5-1.5M259.5 216l1.5-1.5a3 3 0 0 0-4.2-4.2l-1.5 1.5" fill="none" stroke="var(--on-blue)" stroke-width="1.8" stroke-linecap="round"/>
+  <rect x="276" y="208" width="52" height="8" rx="4" fill="var(--surface-highest)"/>
+  <path d="M300 28l4 10 10 4-10 4-4 10-4-10-10-4 10-4z" fill="var(--blue)" opacity=".7"/>
+  <path d="M30 196l2.5 6 6 2.5-6 2.5-2.5 6-2.5-6-6-2.5 6-2.5z" fill="var(--green)" opacity=".7"/>`, "illus wl-illus");
+
+/**
  * Donut chart: tasks on this device vs cloud requests, labelled directly. Counts come from the privacy log (code).
  * Colour is never the only signal: the legend repeats each count in text.
  */

@@ -58,10 +58,12 @@ export function icon(name, cls = "icon") {
 
 /** Product mark: a shield with a check (our own drawing). */
 export function logo(size = 28) {
+  // Shield with a check (proof) and a small coin with $ (money).
   return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
     <path d="M16 2.5 26.5 6.6v8.3c0 6.6-4.4 12-10.5 14.6C9.9 26.9 5.5 21.5 5.5 14.9V6.6z" class="il-main"/>
-    <path d="M16 5.6 23.6 8.6v6.4c0 4.9-3.1 9-7.6 11.2" fill="none" stroke="var(--primary-container)" stroke-width="1.6" stroke-linecap="round" opacity=".55"/>
-    <path d="m11 16 3.4 3.4L21.5 12" fill="none" stroke="var(--on-primary)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="m10.5 15.5 3.2 3.2 6-6.6" fill="none" stroke="var(--on-primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="23.5" cy="22.5" r="5.2" fill="#ffb95c" stroke="var(--surface, #fff)" stroke-width="1.4"/>
+    <path d="M25 20.9c-.3-.6-.9-.9-1.6-.9-.9 0-1.5.4-1.5 1.1 0 1.5 3.2.8 3.2 2.4 0 .7-.7 1.1-1.6 1.1-.8 0-1.4-.4-1.6-1M23.4 19.2v.8M23.4 24.8v.8" fill="none" stroke="#3b2800" stroke-width="1.1" stroke-linecap="round"/>
   </svg>`;
 }
 

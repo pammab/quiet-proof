@@ -46,7 +46,7 @@ const badgeName = (b) => ({ "Verified CPA·EA": tr("Verified CPA·EA"), "Top Rat
 
 export function render(root, ctx) {
   const f = { maxRate: 200, minRating: 0, language: "", specialty: "", credential: "" };
-  root.innerHTML = `<p class="mk-banner" role="note">${icon("info")}<span>${th("**Preview — sample profiles, not real accountants.** Nothing here is real: you cannot hire anyone here, and no money moves.")} <a href="#extras" data-room-link>${th("Invite your own accountant instead →")}</a></span></p>
+  root.innerHTML = `<p class="mk-banner" role="note">${icon("info")}<span>${th("**Preview — sample profiles, not real accountants.** Nothing here is real: you cannot hire anyone here, and no money moves.")} <a href="#money-accountant" data-room-link>${th("Invite your own accountant instead →")}</a></span></p>
   <div class="grid">
     <section class="card wide" aria-labelledby="mk-vet">
       <h2 id="mk-vet">${icon("shield")} ${th("How accountants would be verified")}</h2>
@@ -91,7 +91,7 @@ export function render(root, ctx) {
       </ul>
     </section>
   </div>`;
-  root.querySelector("[data-room-link]")?.addEventListener("click", () => { // land on the review room in the Money area
+  root.querySelector("[data-room-link]")?.addEventListener("click", () => { // land on the review room (Money → Accountant)
     const go = (n) => { const c = document.getElementById("rr-card"); if (c) { c.scrollIntoView({ block: "start" }); const h = c.querySelector("h2"); h?.setAttribute("tabindex", "-1"); h?.focus(); } else if (n > 0) setTimeout(() => go(n - 1), 200); };
     setTimeout(() => go(30), 100);
   });
@@ -143,7 +143,7 @@ function book(p, opener) {
         <div class="btn-row"><button class="btn ghost" type="button" data-x>${th("Close")}</button><button class="btn" type="button" data-next>${th("Continue")}</button></div>`,
       5: `<h2 id="mk-dh">${th("That is the idea")}</h2>${demo()}
         <p>${th("In the real app a verified accountant joins here. Today you can invite **your own** accountant to a review room: the items are locked on your device and you choose how long it stays open.")}</p>
-        <div class="btn-row"><button class="btn ghost" type="button" data-x>${th("Close")}</button><a class="btn" href="#extras" data-room>${th("Invite your own accountant →")}</a></div>`,
+        <div class="btn-row"><button class="btn ghost" type="button" data-x>${th("Close")}</button><a class="btn" href="#money-accountant" data-room>${th("Invite your own accountant →")}</a></div>`,
     }[step];
     d.innerHTML = `<div class="mk-step">${body}<p class="small muted">${th("Step {n} of 5", { n: step })}</p></div>`;
     // A new step: its heading takes focus, so a screen reader reads where you are.
@@ -153,7 +153,7 @@ function book(p, opener) {
     if (e.target.closest("[data-x]")) return close();
     if (e.target.closest("[data-back]")) { step--; return paint(); }
     if (e.target.closest("[data-next]")) { step++; if (step === 3) logEvent("Chose a sample accountant in the preview (demo: nothing charged or sent)", "note"); return paint(); }
-    if (e.target.closest("[data-room]")) { leaving = true; close(); setTimeout(() => document.getElementById("rr-card")?.scrollIntoView({ block: "start" }), 400); }
+    if (e.target.closest("[data-room]")) { leaving = true; close(); const go = (n) => { const c = document.getElementById("rr-card"); if (c) c.scrollIntoView({ block: "start" }); else if (n > 0) setTimeout(() => go(n - 1), 200); }; setTimeout(() => go(30), 300); }
   });
   d.addEventListener("change", (e) => { if (e.target.name === "mk-pkg") pkg = e.target.value; });
   let leaving = false;

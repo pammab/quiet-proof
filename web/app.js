@@ -20,16 +20,21 @@ import * as trust from "./views/trust.js";
 import * as request from "./views/request.js";
 import * as settings from "./views/settings.js";
 import * as marketplace from "./views/marketplace.js";
+import * as moneyTaxes from "./views/money-taxes.js";
+import * as moneyReminders from "./views/money-reminders.js";
+import * as moneyAccountant from "./views/money-accountant.js";
 import { getSettings } from "./settings.js";
 import { isLockOn, isUnlocked, lockScreen } from "./views/lock.js";
 import { startAutoLock, useTestPasskey } from "./lock/lock.js";
 import { t, th, LANGS, currentLang, initAppLang, chooseLang, useLang, appCoverage, englishLeft } from "./i18n/i18n.js";
 import { useMockTranslator } from "./i18n/translate.js";
+import { mountJump, stopJump } from "./views/jump.js";
 
 // The app is English unless the person picked another language (see initAppLang); a choice reloads the page.
 await initAppLang();
 
-const VIEWS = { passport, portfolio, confirmations, extras, news, clients: clientsView, invoices: invoicesView, time: timeView, work: workView, model, developers, trust, request, settings, marketplace };
+const VIEWS = { passport, portfolio, confirmations, extras, news, clients: clientsView, invoices: invoicesView, time: timeView, work: workView, model, developers, trust, request, settings, marketplace,
+  "money-taxes": moneyTaxes, "money-reminders": moneyReminders, "money-accountant": moneyAccountant };
 const $ = (id) => document.getElementById(id);
 attachAI(ai);
 
@@ -49,15 +54,18 @@ async function loadProfile() {
 const ctx = { ai, aiMode, aiError, aiErrorDetail, profile: null, device: { state: "unknown", extra: null }, go: (r) => (location.hash = r) };
 
 // ---------- routing ----------
-// Four areas (navigation rail / bottom bar); each lists its pages for the sub-navigation. Every old link still works.
+// Four areas (navigation rail / bottom bar, in this order: Work, Prove, Money, News); each lists its pages for the
+// sub-navigation. The area ids and routes keep their first names ("money", "grow"), so every old link still works.
 const areaPages = () => ({
-  prove: [["passport", t("Passport")], ["portfolio", t("Portfolio")], ["confirmations", t("Client confirmations")], ["request", t("Landlord request"), true]],
   work: [["work", t("Overview")], ["clients", t("Clients")], ["invoices", t("Invoices")], ["time", t("Projects & time")]],
-  money: [["extras", t("Money")]],
+  prove: [["passport", t("Passport")], ["portfolio", t("Portfolio")], ["confirmations", t("Client confirmations")], ["request", t("Landlord request"), true]],
+  money: [["extras", t("Overview")], ["money-taxes", t("Taxes")], ["money-reminders", t("Reminders")], ["money-accountant", t("Accountant")]],
   grow: [["news", t("Industry news")], ["marketplace", t("Find a verified accountant (preview)")]],
 });
 const AREAS = areaPages(); // routes only (labels are read again at each paint, in the current language)
-const areaNames = () => ({ prove: t("Prove"), work: t("Work"), money: t("Money"), grow: t("Grow") });
+const areaNames = () => ({ work: t("Work"), prove: t("Prove"), money: t("Money"), grow: t("News") });
+// Long pages get a "Jump to" menu under the lead (views/jump.js).
+const JUMP_ROUTES = new Set(["passport", "work", "extras", "money-taxes", "money-reminders", "money-accountant"]); // shown when 2+ cards
 function current() {
   const r = location.hash.replace(/^#/, "").split("/")[0];
   return VIEWS[r] ? r : "passport";
@@ -71,6 +79,7 @@ function show() {
   document.body.dataset.route = route;
   const view = VIEWS[route];
   const area = Object.keys(AREAS).find((a) => AREAS[a].some(([r]) => r === route)) || null;
+  document.body.dataset.area = area || ""; // the area's accent colour for the sub-navigation (style.css)
   // The rail tab is "page" on its own page, "true" (current area) when a sub-page is shown.
   document.querySelectorAll(".tab").forEach((t) => (t.dataset.area === area ? t.setAttribute("aria-current", t.dataset.route === route ? "page" : "true") : t.removeAttribute("aria-current")));
   const main = $("main");
@@ -79,6 +88,7 @@ function show() {
   // Titles and leads of translated views are in the dictionaries; the others stay in English (t falls back).
   main.innerHTML = `${sub}<h2 class="view-title">${esc(t(view.title))}</h2><p class="view-lead">${esc(t(view.lead))}</p><div id="view"></div>`;
   view.render(main.querySelector("#view"), ctx);
+  if (JUMP_ROUTES.has(route)) mountJump(main.querySelector("#view")); else stopJump();
   document.title = `${t(view.title)} · Quiet Proof`;
 }
 // Same view already shown (e.g. the "Add documents" button rendered it before the hash event): keep it, so an open file
@@ -135,12 +145,19 @@ onNewVersion(() => snackbar(t("Quiet Proof was updated. Reload the page to use t
 window.__swReady = swReady; // used by the offline smoke check
 
 // ---------- privacy log drawer ----------
+let lastApproved = -1; // cloud AI requests approved in a receipt, at the last paint (-1: not painted yet, so no note at start)
 function paintLog() {
   const list = entries();
   const sent = sentSummary();
-  $("log-count").textContent = list.length > 99 ? "99+" : String(list.length);
-  $("log-count").hidden = !list.length;
-  $("log-btn").setAttribute("aria-label", !list.length ? t("Privacy log") : list.length === 1 ? t("Privacy log, 1 entry") : t("Privacy log, {n} entries", { n: list.length }));
+  // The badge counts only what left this device (on-device reading would make it climb every second); the drawer lists all.
+  $("log-count").textContent = sent.total > 99 ? "99+" : String(sent.total);
+  $("log-count").hidden = !sent.total;
+  $("log-btn").setAttribute("aria-label", !sent.total ? t("Privacy log") : sent.total === 1 ? t("Privacy log, 1 request sent to the cloud") : t("Privacy log, {n} requests sent to the cloud", { n: sent.total }));
+  // One short note when AI data the person approved in a privacy receipt has just left the device (the receipt closes
+  // without saying so). Other cloud requests (links, confirmations) are the click itself, so they get no note.
+  const approved = (ai.callLog?.() || []).filter((c) => c.source === "IN_CLOUD" && ["approved", "plan"].includes(c.kind)).length;
+  if (lastApproved >= 0 && approved > lastApproved) snackbar(t("1 request was sent to the cloud after you approved it. See the privacy log."));
+  lastApproved = approved;
   if ($("drawer").hidden) return;
   const body = $("drawer-body");
   // Keep open "What was sent" sections open across repaints.
@@ -363,6 +380,28 @@ window.__smokeScreens = [
     card.scrollIntoView({ block: "start" });
     await new Promise((r) => setTimeout(r, 300));
   } },
+  { name: "jump-menu", show: async () => {
+    // "Jump to" on the passport with the sample read: every visible card by its heading; choosing one scrolls and focuses.
+    window.scrollTo(0, 0);
+    await new Promise((r) => setTimeout(r, 400)); // the list is rebuilt shortly after cards change
+    const sel = document.getElementById("jump-sel");
+    if (!sel || document.getElementById("jump").hidden) throw new Error("jump check: no Jump to menu on the passport");
+    if (sel.options[0].value !== "" || sel.options[0].text !== t("Choose a section")) throw new Error("jump check: no placeholder");
+    const names = [...sel.options].slice(1).map((o) => o.text);
+    if (names.length < 5) throw new Error(`jump check: only ${names.length} sections listed`);
+    const tl = document.getElementById("tl-card");
+    const i = names.indexOf(t("Income by month"));
+    if (i < 0) throw new Error(`jump check: "Income by month" is not listed (${names.join(" | ")})`);
+    const cards = [...$("view").querySelectorAll('.card, [id$="-card"]')].filter((c) => c.querySelector("h2") && c.getClientRects().length && !c.closest("[hidden]"));
+    if (cards.findIndex((c) => c === tl) > -1 && names.length > cards.length) throw new Error("jump check: more sections than visible cards");
+    sel.value = String(i); sel.dispatchEvent(new Event("change", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 900)); // smooth scroll
+    const h = tl.querySelector("h2"), box = tl.getBoundingClientRect();
+    if (document.activeElement !== h || h.getAttribute("tabindex") !== "-1") throw new Error("jump check: focus is not on the card's heading");
+    if (box.top < 0 || box.top > innerHeight * 0.5) throw new Error(`jump check: the card is not in view (top ${Math.round(box.top)})`);
+    if (sel.value !== "") throw new Error("jump check: the menu did not go back to its placeholder");
+  } },
+  { name: "jump-menu-open", show: async () => { window.scrollTo(0, 0); document.getElementById("jump-sel").focus(); } },
   { name: "passport-timeline-sample", show: async () => {
     // A fixed fictional year with low months, to see hatching, "low" labels and arrow-key navigation.
     const amounts = [3200, 2900, 1200, 3400, 3100, 0, 2800, 3600, 2500, 900, 3300, 3000];
@@ -612,10 +651,33 @@ window.__smokeScreens = [
     if (!/Rent pot \(this month\)/.test(document.getElementById("mx-safe").textContent)) throw new Error("pots check: the rent pot does not feed safe to spend");
     document.querySelector(".pots").scrollIntoView({ block: "center" });
   } },
+  // The Money area's sub-pages: each shows only its own cards, with the sub-navigation chips.
+  { name: "money-taxes", show: async () => {
+    ctx.go("money-taxes");
+    for (let i = 0; i < 40 && !document.getElementById("mx-tax-out")?.textContent.includes("$"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.getElementById("mx-tax-out")?.textContent.includes("$")) throw new Error("money check: no tax estimate on the Taxes page");
+    if (document.getElementById("mx-safe") || document.getElementById("rm-slot") || document.getElementById("ac-slot")) throw new Error("money check: the Taxes page shows other cards");
+    if (!/Income tax at your rate \(15%\)/.test(document.getElementById("mx-tax-out").textContent)) throw new Error("money check: the Taxes page does not use the rate typed on the Overview");
+    const chips = [...document.querySelectorAll(".subnav a")].map((a) => a.textContent);
+    if (chips.join("|") !== "Overview|Taxes|Reminders|Accountant" || document.querySelector('.subnav a[aria-current="page"]')?.getAttribute("href") !== "#money-taxes") throw new Error(`money check: wrong sub-navigation (${chips.join(", ")})`);
+  } },
+  { name: "money-reminders", show: async () => {
+    ctx.go("money-reminders");
+    for (let i = 0; i < 40 && !document.getElementById("rm-card"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.getElementById("rm-card") || document.getElementById("mx-safe") || document.getElementById("ac-slot")) throw new Error("money check: the Reminders page does not show only the reminders");
+  } },
+  { name: "money-accountant", show: async () => {
+    ctx.go("money-accountant");
+    for (let i = 0; i < 40 && !(document.getElementById("ac-card") && document.getElementById("rr-card")); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.querySelector("#view .bk-entry") || !document.getElementById("ac-card") || !document.getElementById("rr-card")) throw new Error("money check: the Accountant page is missing a card");
+    if (document.getElementById("mx-safe") || document.getElementById("rm-card")) throw new Error("money check: the Accountant page shows other cards");
+    await new Promise((r) => setTimeout(r, 400));
+    if (document.getElementById("jump").hidden || document.getElementById("jump-sel").options.length < 4) throw new Error("money check: no Jump to menu on the Accountant page");
+  } },
   { name: "reminders", show: async () => {
     let b = document.querySelector('#rm-card [data-write]');
     for (let t = 0; t < 6 && !b && ctx.device.state !== "unavailable"; t++) { // documents may still be read: open Extras again
-      ctx.go("passport"); await new Promise((r) => setTimeout(r, 300)); ctx.go("extras"); await new Promise((r) => setTimeout(r, 900));
+      ctx.go("passport"); await new Promise((r) => setTimeout(r, 300)); ctx.go("money-reminders"); await new Promise((r) => setTimeout(r, 900));
       b = document.querySelector('#rm-card [data-write]');
     }
     if (!b && ctx.device.state === "unavailable") return; // invoice pictures are not read without private AI: nothing to remind
@@ -823,6 +885,18 @@ window.__smokeScreens = [
     if (!(navigator.onLine ? /online now/ : /offline now/).test(net)) throw new Error(`trust check: the online/offline line is wrong (${net})`);
     if (!/: (none|\d+ requests?)/.test(document.getElementById("trust-left")?.textContent || "")) throw new Error("trust check: no 'left this device' line");
   } },
+  // The welcome part on top of the same screen: the hero and its two buttons, one tile per area (each with its link), 3 steps.
+  { name: "welcome", show: async () => {
+    ctx.go("trust"); show();
+    await new Promise((r) => setTimeout(r, 300));
+    const v = $("view");
+    if (!document.getElementById("wl-sample") || !document.getElementById("wl-own")) throw new Error("welcome check: a hero button is missing");
+    const links = [...v.querySelectorAll(".wl-tile h4 a")].map((a) => a.getAttribute("href")).join(" ");
+    if (links !== "#work #passport #extras #news") throw new Error(`welcome check: the area tiles are wrong (${links})`);
+    if (v.querySelectorAll(".wl-steps li").length !== 3) throw new Error("welcome check: 'How it works' does not have 3 steps");
+    if (!document.getElementById("t1") || !document.getElementById("lk-card")) throw new Error("welcome check: the trust cards are missing");
+    window.scrollTo(0, 0);
+  } },
   { name: "passport-currencies", show: async () => {
     // A statement in EUR next to the USD ones: the passport asks for a rate, then states the conversion rule.
     const { addFiles, listDocs, removeDoc } = await import("./intake/intake.js");
@@ -957,9 +1031,9 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
     const { addFiles } = await import("./intake/intake.js");
     const pic = async (text) => { const c = document.createElement("canvas"); c.width = 300; c.height = 120; const g = c.getContext("2d"); g.fillStyle = "#fff"; g.fillRect(0, 0, 300, 120); g.fillStyle = "#222"; g.font = "18px sans-serif"; g.fillText(text, 10, 60); return new Blob([await new Promise((r) => c.toBlob(r, "image/png"))], { type: "image/png" }); };
     await addFiles([new File([await pic("RECEIPT A (fictional) $10.00")], "receipt-same.png", { type: "image/png" }), new File([await pic("RECEIPT B (fictional) $12.00")], "receipt-same.png", { type: "image/png" })], ai);
-    ctx.go("extras");
+    ctx.go("money-accountant");
     for (let i = 0; i < 40 && !document.getElementById("ac-download"); i++) await new Promise((r) => setTimeout(r, 100));
-    if (!document.getElementById("ac-download")) throw new Error("accountant check: no pack card in Extras");
+    if (!document.getElementById("ac-download")) throw new Error("accountant check: no pack card in Money → Accountant");
     const firstReceipt = document.querySelector('#ac-card input[data-ac]');
     if (firstReceipt && !firstReceipt.checked) throw new Error("accountant check: receipts are not ticked by default");
     document.getElementById("ac-review").open = true;
@@ -987,7 +1061,7 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
   } },
   // Review room for the accountant: pick, see the receipt, open; the accountant's marks and messages come back here.
   { name: "room-invite", show: async () => {
-    ctx.go("extras");
+    ctx.go("money-accountant");
     for (let i = 0; i < 40 && !document.getElementById("rr-create"); i++) await new Promise((r) => setTimeout(r, 100));
     const lbl = document.getElementById("rr-label"); lbl.value = "Maria (fictional)"; lbl.dispatchEvent(new Event("input", { bubbles: true }));
     document.getElementById("rr-create").click();
@@ -1029,7 +1103,7 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
   } },
   // Find a verified accountant (preview): sample profiles, filters by code, and the demo booking flow.
   { name: "marketplace", show: async () => {
-    ctx.go("extras");
+    ctx.go("money-accountant");
     for (let i = 0; i < 40 && !document.getElementById("rr-market"); i++) await new Promise((r) => setTimeout(r, 100));
     document.getElementById("rr-market").click();
     for (let i = 0; i < 30 && !document.getElementById("mk-list"); i++) await new Promise((r) => setTimeout(r, 100));
@@ -1056,13 +1130,16 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
   { name: "marketplace-to-room", show: async () => {
     document.querySelector("dialog.mk-dialog[open] [data-room]").click();
     await new Promise((r) => setTimeout(r, 800));
-    if (location.hash !== "#extras" || !document.getElementById("rr-card")) throw new Error("market check: the link does not reach the review room");
+    for (let i = 0; i < 20 && !document.getElementById("rr-card"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (location.hash !== "#money-accountant" || !document.getElementById("rr-card")) throw new Error("market check: the link does not reach the review room");
   } },
   // "Verify your books": one sheet from the money card, the tax card and the passport; real options first.
   { name: "books", show: async () => {
+    ctx.go("money-taxes");
+    for (let i = 0; i < 40 && !document.getElementById("books-open-tax"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.getElementById("books-open-tax")) throw new Error("books check: no button on the tax card");
     ctx.go("extras");
     for (let i = 0; i < 40 && !document.getElementById("books-open-money"); i++) await new Promise((r) => setTimeout(r, 100));
-    if (!document.getElementById("books-open-tax")) throw new Error("books check: no button on the tax card");
     document.getElementById("books-open-money").click();
     const d = document.querySelector("dialog.books[open]");
     const t = d?.textContent || "";
@@ -1084,7 +1161,8 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
   { name: "books-to-room", show: async () => {
     document.querySelector("dialog.books[open] [data-room]").click();
     await new Promise((r) => setTimeout(r, 900));
-    if (document.querySelector("dialog.books[open]") || location.hash !== "#extras") throw new Error("books check: the review room link did not work");
+    for (let i = 0; i < 20 && !document.getElementById("rr-card"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (document.querySelector("dialog.books[open]") || location.hash !== "#money-accountant" || !document.getElementById("rr-card")) throw new Error("books check: the review room link did not work");
     ctx.go("passport");
     for (let i = 0; i < 40 && !document.getElementById("books-open-passport"); i++) await new Promise((r) => setTimeout(r, 100));
     if (!document.getElementById("books-open-passport")) throw new Error("books check: no button on the passport");
@@ -1122,11 +1200,11 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
     if (!document.getElementById("pp-mode-average-range")?.checked || !/\$\d,\d00 – \$\d,\d00/.test(document.getElementById("pp-card").textContent)) throw new Error("settings check: the default disclosure or range width was not used");
     const rng = document.getElementById("pp-card").textContent.match(/\$(\d),(\d)00 – \$(\d),(\d)00/);
     if (rng && (Number(rng[3] + rng[4]) - Number(rng[1] + rng[2])) !== 1) throw new Error("settings check: the range is not $100 wide");
-    // Reminders off: the card is gone from Extras.
-    ctx.go("extras");
+    // Reminders off: Money → Reminders shows no reminders, only how to turn them on.
+    ctx.go("money-reminders");
     for (let i = 0; i < 30 && !document.getElementById("rm-slot"); i++) await new Promise((r) => setTimeout(r, 100));
     await new Promise((r) => setTimeout(r, 300));
-    if (document.getElementById("rm-slot")?.children.length) throw new Error("settings check: reminders are still shown when off");
+    if (document.getElementById("rm-card") || !document.getElementById("rm-off")) throw new Error("settings check: reminders are still shown when off");
     ctx.go("passport");
     for (let i = 0; i < 30 && !document.getElementById("pp-days"); i++) await new Promise((r) => setTimeout(r, 100));
     // Cloud AI off: the receipt says "this device only", and the text is written on the device.
@@ -1239,10 +1317,32 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
   } },
   { name: "privacy-log", show: async () => openLog(true) },
 ];
+// The log badge counts only requests that left this device: private AI work never moves it, one cloud call adds 1.
+const badgeShows = () => ($("log-count").hidden ? "" : $("log-count").textContent);
 if (aiMode === "mock") window.__smokeScreens.push({ name: "privacy-log-with-calls", show: async () => {
+  const before = sentSummary().total, cloud = () => entries().filter((e) => e.source === "IN_CLOUD").length;
+  if (badgeShows() !== (before ? String(before) : "")) throw new Error(`log badge check: the badge shows "${badgeShows()}" for ${before} cloud request(s)`);
   await ai.readOnDevice({ task: "invoice", prompt: "Read this invoice." });
-  await ai.writeApproved("proposal", "Write a short proposal.", { jobPost: "Logo for a fictional bakery", freelancerSkills: "logo design" });
+  await ai.writeApproved("proposal", "Write a short proposal.", { jobPost: "Logo for a fictional bakery", freelancerSkills: "logo design" }); // private AI is ready: written on this device
   paintLog();
+  if (cloud() !== before || badgeShows() !== (before ? String(before) : "")) throw new Error("log badge check: on-device AI calls changed the badge");
+  await ai.planInCloud("proposal", "Write a short proposal.", { jobPost: "Logo for a fictional bakery", freelancerSkills: "logo design" });
+  paintLog();
+  if (badgeShows() !== String(before + 1)) throw new Error(`log badge check: after one cloud call the badge shows "${badgeShows()}", not ${before + 1}`);
+} });
+// From a clean start (first screen): on-device work leaves the badge hidden; one approved cloud call shows "1".
+if (aiMode === "mock") window.__smokeScreens.unshift({ name: "log-badge", show: async () => {
+  const { logEvent } = await import("./privacy-log.js");
+  if (sentSummary().total) throw new Error(`log badge check: ${sentSummary().total} cloud request(s) before the check`);
+  logEvent("Fingerprinted a file (smoke check)", "device");
+  await ai.readOnDevice({ task: "invoice", prompt: "Read this invoice." });
+  logEvent("Read a document (smoke check)", "device");
+  paintLog();
+  if (entries().length < 2 || badgeShows() !== "" || $("log-btn").getAttribute("aria-label") !== t("Privacy log")) throw new Error("log badge check: the badge is shown for on-device work");
+  await ai.planInCloud("proposal", "Write a short proposal.", { jobPost: "Logo for a fictional bakery", freelancerSkills: "logo design" });
+  if (badgeShows() !== "1") throw new Error(`log badge check: after one approved cloud call the badge shows "${badgeShows()}"`);
+  if ($("log-btn").getAttribute("aria-label") !== t("Privacy log, 1 request sent to the cloud")) throw new Error("log badge check: the button's label does not say 1 request was sent");
+  if (!/1 request was sent to the cloud after you approved it/.test($("snackbar").textContent)) throw new Error("log badge check: no note after the approved cloud call");
 } });
 // Languages (smoke only): the language dialog, then the translated screens in Portuguese and Chinese, then English again.
 // A person's choice reloads the page; here the language is switched in place and every translated part is repainted.
@@ -1290,6 +1390,11 @@ window.__smokeScreens.push(
     for (let i = 0; i < 30 && !document.getElementById("lk-on"); i++) await new Promise((r) => setTimeout(r, 100));
     if (document.documentElement.lang !== "pt") throw new Error("language check: <html lang> is not pt");
     await noEnglishLeft("pt", [document.querySelector("header.appbar"), document.querySelector("nav.rail"), $("main"), document.querySelector("footer.foot"), $("banners")], "trust screen");
+  } },
+  { name: "welcome-pt", show: async () => {
+    window.scrollTo(0, 0);
+    if (!/sem entregar os seus documentos/.test(document.querySelector(".wl-display")?.textContent || "")) throw new Error("language check: the welcome hero is not in Portuguese");
+    if (document.querySelector(".wl-tile h4 a")?.textContent !== "Trabalho") throw new Error("language check: the area tiles are not in Portuguese");
   } },
   { name: "lang-pt-passport", show: async () => {
     ctx.go("passport"); show();
@@ -1347,6 +1452,20 @@ window.__smokeScreens.push(
     if (!d) throw new Error("language check: the Verify your books sheet did not open");
     await noEnglishLeft("es", [d], "verify your books");
     if (!/Verificar tus cuentas/.test(d.textContent)) throw new Error("language check: the Verify your books sheet is not in Spanish");
+  } },
+  { name: "lang-es-money-pages", show: async () => {
+    // The Money sub-pages in Spanish: chips, titles, leads and their cards (reminders, pack and review room).
+    document.querySelector("dialog.books[open]")?.close();
+    const page = async (route, ready, what) => {
+      ctx.go(route); show();
+      for (let i = 0; i < 40 && !ready(); i++) await new Promise((r) => setTimeout(r, 100));
+      if (!ready()) throw new Error(`language check: the ${what} page did not load`);
+      await noEnglishLeft("es", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), document.querySelector(".jump"), ...[...$("view").querySelectorAll(":scope > .grid > .card, #rm-card, #ac-card, #rr-card")].map((c) => { const x = c.cloneNode(true); x.querySelectorAll("[data-books]").forEach((n) => n.remove()); return x; })], what);
+    };
+    await page("money-taxes", () => document.getElementById("mx-tax-card"), "taxes");
+    await page("money-reminders", () => document.getElementById("rm-card") || document.getElementById("rm-off"), "reminders");
+    await page("money-accountant", () => document.getElementById("ac-card") && document.getElementById("rr-card"), "accountant");
+    if ([...document.querySelectorAll(".subnav a")].map((a) => a.textContent).join("|") !== "Resumen|Impuestos|Recordatorios|Contable") throw new Error("language check: the Money sub-navigation is not in Spanish");
   } },
   // languages-6: the Work area's own cards (the overview's link card, Clients, Invoices, Projects & time). The cards mounted
   // on the overview from other files, and texts written by the invoice, client and time code, are not checked.

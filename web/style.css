@@ -54,8 +54,9 @@ a { color: var(--primary); text-underline-offset: 2px; }
 .tab .ind { width: 56px; height: 32px; border-radius: var(--r-full); display: grid; place-items: center; transition: background .2s var(--ease); }
 .tab .ind .icon { width: 24px; height: 24px; vertical-align: 0; }
 .tab:hover .ind { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
+.tab .ind { color: var(--area, currentColor); }
 .tab[aria-current="page"] { color: var(--on-surface); font-weight: 600; }
-.tab[aria-current="page"] .ind { background: var(--secondary-container); color: var(--on-secondary-container); }
+.tab[aria-current] .ind { background: var(--area-c, var(--secondary-container)); color: var(--on-area-c, var(--on-secondary-container)); }
 .tab:focus-visible { outline: none; }
 .tab:focus-visible .ind { outline: 2px solid var(--primary); outline-offset: 2px; }
 
@@ -84,7 +85,7 @@ footer.foot { max-width: 1112px; padding: 8px 32px 104px 16px; color: var(--on-s
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
 .card { background: var(--card); border-radius: var(--r-m); padding: 20px 24px; box-shadow: var(--shadow); min-width: 0; }
 .card.wide { grid-column: 1 / -1; }
-.card h2, .card h3 { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: .15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.card h2, .card h3, .card h4 { font-size: 16px; line-height: 24px; font-weight: 500; letter-spacing: .15px; margin: 0 0 8px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .card h2 { font-size: 18px; }
 .card p { margin: 6px 0; }
 .card-icon { width: 40px; height: 40px; border-radius: var(--r-s); display: grid; place-items: center; background: var(--secondary-container); color: var(--on-secondary-container); margin-bottom: 12px; }
@@ -451,6 +452,7 @@ a.btn[aria-disabled="true"] { opacity: .38; pointer-events: none; }
 
 /* Why you can trust Quiet Proof */
 .trust .illus { margin: 0 auto 12px; }
+.trust .card h4 { font-size: 18px; }
 .trust-live { display: flex; gap: 10px; align-items: flex-start; padding: 12px 16px; border-radius: var(--r-s); margin: 12px 0; }
 .trust-live.on { background: var(--secondary-container); color: var(--on-secondary-container); }
 .trust-live.off { background: var(--good-container); color: var(--on-good-container); }
@@ -764,7 +766,8 @@ body[data-locked] .rail, body[data-locked] .fab, body[data-locked] #trust-btn, b
 .tm-entries { list-style: none; padding: 0; margin: 6px 0; } .tm-entries li { padding: 3px 0; }
 .subnav { display: flex; flex-wrap: wrap; gap: 4px 8px; margin: 0 0 12px; }
 .subnav a { padding: 6px 14px; border-radius: var(--r-full); text-decoration: none; color: var(--on-surface-variant); font-size: 14px; font-weight: 500; border: 1px solid var(--outline-variant); }
-.subnav a[aria-current="page"] { background: var(--secondary-container); color: var(--on-secondary-container); border-color: transparent; }
+.subnav a[aria-current="page"] { background: var(--area-c, var(--secondary-container)); color: var(--on-area-c, var(--on-secondary-container)); border-color: transparent; }
+.subnav a:focus-visible { outline: 2px solid var(--area, var(--primary)); outline-offset: 2px; }
 .subnav a:hover { background: color-mix(in srgb, var(--on-surface) 8%, transparent); }
 #tr-card.ct-drop { outline: 2px dashed var(--primary); outline-offset: 4px; }
 
@@ -781,3 +784,91 @@ dialog.lang-dlg h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 1
 .lang-check { width: 24px; height: 24px; display: inline-grid; place-items: center; }
 @media (max-width: 600px) { .appbar-actions { gap: 0; } }
 .st-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
+
+/* ---------- "Jump to" menu (long pages) ---------- */
+.jump { margin: -8px 0 16px; }
+.jump-field { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 100%; color: var(--on-surface-variant); font-size: 14px; font-weight: 500; }
+.jump select { min-width: 240px; max-width: 100%; height: 40px; padding: 0 12px; color: var(--on-surface); font-weight: 400; cursor: pointer; }
+#view h2[tabindex="-1"]:focus { outline: 2px solid var(--primary); outline-offset: 4px; border-radius: 4px; }
+#view h2[tabindex="-1"]:focus:not(:focus-visible) { outline-color: color-mix(in srgb, var(--primary) 55%, transparent); }
+@media (max-width: 600px) { .jump-field { display: flex; } .jump select { flex: 1; min-width: 0; } }
+
+/* ---------- Area accents (M3 tonal families in tokens.css): Work blue, Prove teal, Money green, News coral ---------- */
+[data-area="work"] { --area: var(--blue); --on-area: var(--on-blue); --area-c: var(--blue-container); --on-area-c: var(--on-blue-container); }
+[data-area="prove"] { --area: var(--primary); --on-area: var(--on-primary); --area-c: var(--primary-container); --on-area-c: var(--on-primary-container); }
+[data-area="money"] { --area: var(--green); --on-area: var(--on-green); --area-c: var(--green-container); --on-area-c: var(--on-green-container); }
+[data-area="grow"] { --area: var(--coral); --on-area: var(--on-coral); --area-c: var(--coral-container); --on-area-c: var(--on-coral-container); }
+
+/* ---------- Welcome (first-visit screen, route #trust) ---------- */
+.wl-hero { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr); gap: 24px; align-items: center; padding: 32px 36px;
+  border-radius: var(--r-l); color: var(--on-surface);
+  background: linear-gradient(135deg, color-mix(in srgb, var(--primary-container) 62%, var(--surface)) 0%, color-mix(in srgb, var(--blue-container) 55%, var(--surface)) 100%); }
+.wl-display { font-size: 32px; line-height: 40px; font-weight: 400; letter-spacing: 0; margin: 0 0 12px; color: var(--on-primary-container); max-width: 600px; text-wrap: balance; }
+.wl-sub { font-size: 16px; line-height: 24px; margin: 0; color: var(--on-surface-variant); max-width: 540px; }
+.wl-hero .btn-row { margin-top: 24px; }
+.wl-hero .btn.tonal { background: var(--card); color: var(--primary); }
+.wl-hero .btn.tonal:hover { background: color-mix(in srgb, var(--primary) 8%, var(--card)); }
+.wl-chips { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 20px 0 0; padding: 0; }
+.wl-chips li { display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: var(--r-xs); font-size: 14px; font-weight: 500;
+  background: color-mix(in srgb, var(--surface-lowest) 70%, transparent); color: var(--on-surface-variant); border: 1px solid var(--outline-variant); }
+.wl-chips .icon { width: 18px; height: 18px; vertical-align: 0; color: var(--primary); }
+.wl-art { display: grid; place-items: center; }
+.wl-illus { width: 100%; max-width: 380px; }
+.wl-sec { margin-top: 32px; }
+.wl-h { font-size: 22px; line-height: 28px; font-weight: 400; margin: 0 0 14px; }
+.wl-lead { color: var(--on-surface-variant); margin: -8px 0 16px; }
+.wl-tiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+.wl-tile { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 20px 20px 18px; border-radius: var(--r-m);
+  background: color-mix(in srgb, var(--area-c) var(--tile-mix), var(--card)); color: var(--on-area-c); transition: box-shadow .2s var(--ease), transform .2s var(--ease); }
+.wl-tile:hover { box-shadow: var(--shadow-2); }
+.wl-tile:focus-within { outline: 3px solid var(--area); outline-offset: 2px; }
+.wl-ic { width: 44px; height: 44px; border-radius: var(--r-s); display: grid; place-items: center; background: var(--area); color: var(--on-area); margin-bottom: 6px; }
+.wl-ic .icon { width: 24px; height: 24px; vertical-align: 0; }
+.wl-tile h4 { margin: 0; font-size: 18px; line-height: 24px; font-weight: 500; }
+.wl-tile h4 a { color: inherit; text-decoration: none; }
+.wl-tile h4 a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; } /* the whole tile is the link */
+.wl-tile h4 a:focus-visible { outline: none; }
+.wl-tile p { margin: 0; font-size: 14px; line-height: 20px; flex: 1; }
+.wl-go { align-self: flex-end; font-size: 20px; line-height: 1; transition: transform .2s var(--ease); }
+.wl-tile:hover .wl-go { transform: translateX(3px); }
+.wl-steps { list-style: none; margin: 0; padding: 16px; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px;
+  border-radius: var(--r-m); background: var(--surface-low); border: 1px solid var(--outline-variant); }
+.wl-steps li { display: flex; align-items: center; gap: 14px; font-size: 15px; line-height: 22px; font-weight: 500; }
+.wl-step-ic { position: relative; flex: none; width: 48px; height: 48px; border-radius: 50%; display: grid; place-items: center; }
+.wl-steps li:nth-child(1) .wl-step-ic { background: var(--blue-container); color: var(--on-blue-container); }
+.wl-steps li:nth-child(2) .wl-step-ic { background: var(--primary-container); color: var(--on-primary-container); }
+.wl-steps li:nth-child(3) .wl-step-ic { background: var(--green-container); color: var(--on-green-container); }
+.wl-step-ic .icon { width: 24px; height: 24px; vertical-align: 0; }
+.wl-n { position: absolute; top: -4px; right: -4px; width: 20px; height: 20px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--primary); color: var(--on-primary); font-size: 12px; font-weight: 600; }
+/* The trust cards: a soft tint of one accent each (text stays on-surface), the illustration's backdrop in that accent. */
+.trust .card.tc-blue { background: color-mix(in srgb, var(--blue-container) var(--tint), var(--card)); --il-bg: var(--blue-container); }
+.trust .card.tc-amber { background: color-mix(in srgb, var(--amber-container) var(--tint), var(--card)); --il-bg: var(--amber-container); }
+.trust .card.tc-green { background: color-mix(in srgb, var(--green-container) var(--tint), var(--card)); --il-bg: var(--green-container); }
+.trust .card.tc-teal { background: color-mix(in srgb, var(--primary-container) var(--tint), var(--card)); }
+.trust .card h4 .icon { color: var(--primary); }
+.trust .tc-blue h4 .icon { color: var(--blue); }
+.trust .tc-amber h4 .icon { color: var(--amber); }
+.trust .tc-green h4 .icon { color: var(--green); }
+.trust .card .btn.ghost { background: var(--card); }
+@media (prefers-reduced-motion: no-preference) {
+  .wl-hero, .wl-tile, .wl-steps { animation: wl-in .24s var(--ease) both; }
+  .wl-tile:nth-child(2) { animation-delay: 40ms; } .wl-tile:nth-child(3) { animation-delay: 80ms; } .wl-tile:nth-child(4) { animation-delay: 120ms; }
+  @keyframes wl-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+}
+@media (max-width: 1000px) { .wl-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 840px) {
+  .wl-hero { grid-template-columns: 1fr; padding: 24px; }
+  .wl-art { order: -1; } .wl-illus { max-width: 280px; }
+  .wl-steps { grid-template-columns: 1fr; }
+}
+@media (max-width: 600px) {
+  .wl-tiles { grid-template-columns: 1fr; }
+  .wl-display { font-size: 26px; line-height: 34px; }
+  .wl-hero { padding: 20px; border-radius: var(--r-m); }
+  .wl-illus { max-width: 220px; }
+  .wl-hero .btn-row .btn { white-space: normal; height: auto; min-height: 40px; padding: 8px 20px; }
+  .wl-tile { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 14px; row-gap: 2px; padding: 16px; }
+  .wl-ic { grid-row: span 2; margin: 0; }
+  .wl-go { display: none; }
+}

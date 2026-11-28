@@ -11,14 +11,15 @@ import { t, th } from "../i18n/i18n.js";
 const WHAT = () => `${th("Encrypted: your documents (statements, invoices, receipts, what was read from them) and your work samples.")}
   ${th("Not encrypted: the app's settings in this browser (your client list and the bank names you added, the links and keys of your review rooms, confirmation requests you sent, the Money figures, rent, currency rates, income choices, theme, language, shared-link list, news choices, the name and business name remembered for invoices and the last invoice and payment receipt numbers), the key that signs your passports, and each file's fingerprint, type and size.")}`;
 
-/** The card on the Trust screen. */
-export function mountLockCard(root) {
+/** The card on the Trust screen and in settings. `level`: the heading level that fits the page's outline. */
+export function mountLockCard(root, { level = 2 } = {}) {
+  const h = `h${level}`;
   let pending = null, busy = false, msg = null, confirmOff = false;
 
   const paint = async () => {
     if (!root.isConnected) return;
     if (pending) return paintCode();
-    const head = `<h2 id="lk-h">${icon("lock")} ${th("Lock the app with a passkey")} <span class="small muted">${th("(optional)")}</span></h2>`;
+    const head = `<${h} id="lk-h">${icon("lock")} ${th("Lock the app with a passkey")} <span class="small muted">${th("(optional)")}</span></${h}>`;
     const note = msg ? `<p class="state-msg ${msg.kind}" role="status">${icon(msg.kind === "ok" ? "check" : "warning")}<span>${esc(msg.text)}</span></p>` : "";
     if (isLockOn()) {
       root.innerHTML = `${head}
@@ -44,7 +45,7 @@ export function mountLockCard(root) {
   };
 
   const paintCode = () => {
-    root.innerHTML = `<h2 id="lk-h">${icon("key")} ${th("Save your recovery code")}</h2>
+    root.innerHTML = `<${h} id="lk-h">${icon("key")} ${th("Save your recovery code")}</${h}>
       <p>${th("If you lose this passkey (new computer, reset phone), this code is the **only** other way to open your documents. Nobody, including us, can recover them without it.")}</p>
       <p class="lk-code" id="lk-code" aria-label="${esc(t("Recovery code"))}">${esc(pending.code)}</p>
       <div class="btn-row">

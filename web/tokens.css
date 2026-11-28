@@ -18,6 +18,13 @@
   --error-container: #ffdad6; --on-error-container: #410002;
   --good: #1b6c3a; --on-good: #ffffff;
   --good-container: #a6f4b5; --on-good-container: #00210b;
+  /* Accent families (M3 tonal, tone 40 / 100 / 90 / 10): one per app area, for tiles, icons and tints. Prove uses the
+     teal primary. Text on each container uses its on-…-container colour (AA in both themes). */
+  --blue: #3b608f; --on-blue: #ffffff; --blue-container: #d3e3ff; --on-blue-container: #001c38;
+  --green: #2f6a3c; --on-green: #ffffff; --green-container: #b4f1bb; --on-green-container: #00210c;
+  --amber: #795900; --on-amber: #ffffff; --amber-container: #ffdf9e; --on-amber-container: #261a00;
+  --coral: #8f4c38; --on-coral: #ffffff; --coral-container: #ffdbd1; --on-coral-container: #3a0b01;
+  --tint: 38%; --tile-mix: 82%; /* how strongly accent containers tint cards and tiles */
   --surface: #f4fbfb; --on-surface: #161d1d; --on-surface-variant: #3f4949;
   --surface-lowest: #ffffff; --surface-low: #eef5f5; --surface-container: #e8efef;
   --surface-high: #e3e9e9; --surface-highest: #dde4e4; --card: #ffffff; --il-bg: #e8efef; --il-card: #ffffff;
@@ -45,6 +52,11 @@
     --error-container: #93000a; --on-error-container: #ffdad6;
     --good: #8ad89b; --on-good: #003918;
     --good-container: #00522a; --on-good-container: #a6f4b5;
+    --blue: #a5c8ff; --on-blue: #00315b; --blue-container: #1f4876; --on-blue-container: #d3e3ff;
+    --green: #98d5a0; --on-green: #003916; --green-container: #155129; --on-green-container: #b4f1bb;
+    --amber: #f0c048; --on-amber: #402d00; --amber-container: #5c4300; --on-amber-container: #ffdf9e;
+    --coral: #ffb5a0; --on-coral: #561f0f; --coral-container: #723523; --on-coral-container: #ffdbd1;
+    --tint: 22%; --tile-mix: 68%;
     --surface: #0e1515; --on-surface: #dde4e4; --on-surface-variant: #bec8c9;
     --surface-lowest: #090f10; --surface-low: #161d1d; --surface-container: #1a2121;
     --surface-high: #252b2b; --surface-highest: #2f3636; --card: #1a2121; --il-bg: #2a3131; --il-card: #3a4242;
@@ -67,6 +79,11 @@
   --error-container: #93000a; --on-error-container: #ffdad6;
   --good: #8ad89b; --on-good: #003918;
   --good-container: #00522a; --on-good-container: #a6f4b5;
+  --blue: #a5c8ff; --on-blue: #00315b; --blue-container: #1f4876; --on-blue-container: #d3e3ff;
+  --green: #98d5a0; --on-green: #003916; --green-container: #155129; --on-green-container: #b4f1bb;
+  --amber: #f0c048; --on-amber: #402d00; --amber-container: #5c4300; --on-amber-container: #ffdf9e;
+  --coral: #ffb5a0; --on-coral: #561f0f; --coral-container: #723523; --on-coral-container: #ffdbd1;
+  --tint: 22%; --tile-mix: 68%;
   --surface: #0e1515; --on-surface: #dde4e4; --on-surface-variant: #bec8c9;
   --surface-lowest: #090f10; --surface-low: #161d1d; --surface-container: #1a2121;
   --surface-high: #252b2b; --surface-highest: #2f3636; --card: #1a2121; --il-bg: #2a3131; --il-card: #3a4242;
