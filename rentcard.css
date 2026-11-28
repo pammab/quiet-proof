@@ -1,0 +1,38 @@
+/* Rent check card (viewer page and passport builder preview). Tokens only. */
+.rc-card { border: 1px solid var(--outline-variant); border-radius: var(--r-m); padding: 16px 20px; margin: 20px 0; background: var(--card); }
+.rc-card .rc-h { display: flex; align-items: center; gap: 8px; font-size: 18px; font-weight: 500; margin: 0 0 8px; color: var(--primary); }
+.rc-rows { list-style: none; margin: 0; padding: 0; }
+.rc-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--outline-variant); font-size: 15px; }
+.rc-row:last-child { border-bottom: 0; }
+.rc-row > span { color: var(--on-surface-variant); }
+.rc-row > b { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 500; text-align: right; }
+.rc-row > b small { font-size: 13px; font-weight: 400; color: var(--on-surface-variant); }
+.rc-row b .icon { width: 20px; height: 20px; }
+.rc-row b.yes { color: var(--good); } .rc-row b.no { color: var(--error); }
+.rc-range { flex-direction: column; align-items: stretch; }
+.rc-range-text > span { color: var(--on-surface-variant); }
+.rc-range dl { display: flex; gap: 24px; flex-wrap: wrap; margin: 6px 0 0; }
+.rc-range dl div { display: flex; flex-direction: column; }
+.rc-range dt { font-size: 13px; color: var(--on-surface-variant); }
+.rc-range dd { margin: 0; font-size: 18px; font-weight: 500; }
+.rc-bar { max-width: 420px; display: block; }
+.rc-track { fill: var(--surface-highest); }
+.rc-band { fill: var(--primary-container); }
+.rc-avg { fill: var(--primary); }
+.rc-target { stroke: var(--on-surface); stroke-width: 2; stroke-dasharray: 4 3; }
+.rc-label { font-size: 11px; fill: var(--on-surface-variant); }
+.rc-ev { flex-direction: column; align-items: stretch; }
+.rc-ev-table { border-collapse: collapse; margin-top: 6px; font-size: 14px; }
+.rc-ev-table th, .rc-ev-table td { text-align: left; padding: 4px 16px 4px 0; font-weight: 400; }
+.rc-ev-table thead th { color: var(--on-surface-variant); font-size: 13px; }
+.rc-ev-table tbody th { white-space: nowrap; }
+.rc-how { margin-top: 8px; font-size: 14px; }
+.rc-how summary { cursor: pointer; color: var(--primary); font-weight: 500; padding: 6px 0; }
+.rc-how ul { margin: 6px 0 0; padding-left: 20px; }
+.rc-how li { margin: 4px 0; }
+.rc-card.void .rc-row b, .rc-card.void dd { text-decoration: line-through; color: var(--on-surface-variant); }
+@media (max-width: 600px) {
+  .rc-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .rc-row > b { text-align: left; }
+}
+@media print { .rc-card { break-inside: avoid; } .rc-how[open] summary ~ * { display: block; } }
