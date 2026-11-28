@@ -1,0 +1,9 @@
+{
+  "note": "Fixed AES-GCM example shared by the web, iOS and Android relay code. Same key, nonce and text must give the same iv and data everywhere.",
+  "link": "https://quietproof.example/capture.html#r=abcdefghijklmnopqrstuvwx&k=AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "keyBase64Url": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8",
+  "nonceHex": "a0a1a2a3a4a5a6a7a8a9aaab",
+  "plaintext": "Quiet Proof relay test",
+  "iv": "oKGio6Slpqeoqaqr",
+  "data": "t20VSDHrUs0NCuHzdR+svwmMLXXhw051D1+yY0bf1voo7WUhM7A="
+}
