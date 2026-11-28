@@ -1,0 +1,19 @@
+/* Requester page (on top of verify.css and confirm.css). */
+.rq-form { display: grid; gap: 14px; }
+.rq-form label.field { display: flex; flex-direction: column; gap: 6px; font-weight: 500; }
+.rq-form input, .rq-form select { height: 44px; border: 1px solid var(--outline); border-radius: 4px; padding: 0 12px; background: transparent; color: inherit; font: inherit; font-weight: 400; }
+.rq-form input:focus, .rq-form select:focus { outline: none; border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); }
+.rq-row { display: flex; gap: 12px; flex-wrap: wrap; }
+.rq-row > * { flex: 1 1 160px; }
+.rq-link { display: flex; gap: 20px; flex-wrap: wrap; align-items: flex-start; margin: 16px 0; }
+.rq-qr { width: 220px; max-width: 100%; background: #fff; padding: 10px; border-radius: var(--r-s); flex: none; }
+.rq-qr svg { width: 100%; height: auto; display: block; }
+.rq-link textarea { min-height: 72px; font-family: var(--mono); font-size: 13px; }
+.rq-answer { font-size: 28px; font-weight: 500; display: flex; align-items: center; gap: 10px; margin: 8px 0 4px; }
+.rq-answer .icon { width: 30px; height: 30px; }
+.rq-answer.yes { color: var(--good); } .rq-answer.no { color: var(--error); }
+.btn-like { display: inline-flex; align-items: center; gap: 8px; height: 40px; padding: 0 20px; border-radius: var(--r-full); border: 1px solid var(--outline); color: var(--primary); text-decoration: none; font-weight: 500; background: transparent; cursor: pointer; font-size: 14px; }
+.btn-like .icon { width: 18px; height: 18px; }
+.rq-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 12px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+.rq-over { font-size: 15px; font-weight: 400; color: var(--on-surface-variant); margin-left: 4px; }
