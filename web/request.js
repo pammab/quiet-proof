@@ -4,6 +4,7 @@ import { cloud, cloudMode } from "./cloud-store.js";
 import { createIncomeRequest, loadIncomeRequest, answersRequest, ROLES, ROLE_LABEL, MONTH_CHOICES, CURRENCIES, ID_RE } from "./request/requests.js";
 import { verifyFragment, expiryStatus } from "./passport/link.js";
 import { claimText } from "./engine/proof.js";
+import { strictBlock } from "./passport/claim-info.js"; // also sets up the ⓘ tips
 import { qrSvg } from "./lib/qr.js";
 import { icon, logo } from "./icons.js";
 import "./sw-register.js";
@@ -15,6 +16,11 @@ document.title = `${tr("Proof of income request")} · Quiet Proof`;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const money = (n, cur) => { try { return new Intl.NumberFormat(locale(), { style: "currency", currency: cur, maximumFractionDigits: 0 }).format(n); } catch { return `${cur} ${n}`; } };
+// Deposits counted by the answerer's own choice (self-reported). Older answers have no such field: nothing is shown.
+const userChosenLine = (e) => {
+  const u = Number.isInteger(e?.userChosen) && e.userChosen > 0 && e.userChosen < 1e6 ? e.userChosen : 0;
+  return !u ? "" : u === 1 ? th("1 deposit self-reported by the applicant: the statement shows the money arriving, but nothing else shows it is income.") : th("{n} deposits self-reported by the applicant: the statement shows the money arriving, but nothing else shows it is income.", { n: u });
+};
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
 const box = document.getElementById("box");
 const KEY = "quietproof.myIncomeRequests.v1";
@@ -119,6 +125,7 @@ async function statusView(id) {
       <p class="ask">${askText(t)}</p>
       ${main?.answer !== undefined ? `<p class="rq-answer ${main.answer ? "yes" : "no"}">${icon(main.answer ? "checkCircle" : "error")} ${main.answer ? th("Yes") : th("No")}<span class="rq-over">${months < t.months ? th("based on {n} of the {of} months asked", { n: months, of: t.months }) : months === 1 ? th("over 1 month") : th("over {n} months", { n: months })}</span></p>` : ""}
       <p class="who">${p.name ? `${th("Name given by the person who answered: **{name}**.", { name: String(p.name).slice(0, 60).replace(/\.$/, "") })} ` : ""}${th("Months covered by their bank statements: **{from} – {to}**. Signed on {date}.", { from: ym(p.period?.from), to: ym(p.period?.to), date: signed })}</p>
+      ${strictBlock(p, "-rq")}
       ${stale ? `<p class="st warn">${icon("warning")}<span>${th("Their statements end in {month}, more than two months before the answer was signed. Ask for more recent statements if that matters to you.", { month: ym(p.period.to) })}</span></p>` : ""}
       <ul class="facts">${lines.map((c) => `<li class="fact"><span>${esc(c.label)}</span><b class="${c.answer === true ? "yes" : c.answer === false ? "no" : ""}">${esc(c.value)}</b></li>`).join("")}</ul>
       ${months < t.months ? `<p class="st warn">${icon("warning")}<span>${months === 1 ? th("Their bank statements cover 1 month, not the {of} you asked for. The answer is for that month.", { of: t.months }) : th("Their bank statements cover {n} months, not the {of} you asked for. The answer is for those {n} months.", { n: months, of: t.months })}</span></p>` : ""}
@@ -127,6 +134,7 @@ async function statusView(id) {
         ${n(e.statements) === 1
           ? th("{n} deposits counted from 1 bank statement: {cc} cross-checked (an invoice matches the deposit), {conf} confirmed through a link the freelancer sent to the client, {doc} documented (seen in a statement only).", { n: n(e.payments), cc: n(e.crossChecked), conf: n(e.clientConfirmed), doc: n(e.documented) })
           : th("{n} deposits counted from {s} bank statements: {cc} cross-checked (an invoice matches the deposit), {conf} confirmed through a link the freelancer sent to the client, {doc} documented (seen in a statement only).", { n: n(e.payments), s: n(e.statements), cc: n(e.crossChecked), conf: n(e.clientConfirmed), doc: n(e.documented) })}
+      ${userChosenLine(e)}
         ${th("Signed with key **{key}**: ask the freelancer to confirm this code. This is **not verified by a bank**.", { key: r.fingerprint })}</div>
       <div class="rq-actions"><a class="btn-like" href="verify.html${cloudMode === "mock" ? "?mock=1" : ""}#${esc(t.passport)}" target="_blank" rel="noopener">${icon("open")} ${th("Open the full signed answer")}<span class="sr-only"> ${th("(opens in a new tab)")}</span></a></div>
       ${method()}`;
@@ -168,11 +176,12 @@ if (cloudMode === "mock") {
       const id = location.hash.slice(1), t = await loadIncomeRequest(cloud, id);
       const a = { answer: true, evidence: { statements: 2, payments: 9, crossChecked: 7, clientConfirmed: 0, documented: 2 } };
       const { fragment } = await signPassport({ v: 1, id: newId(), iat: today(), exp: "2099-12-31", name: "Ana R.", revocable: false,
-        period: { from: "2026-05", to: "2026-10", months: 6 }, evidence: a.evidence, request: requestStamp(id, t),
+        period: { from: "2026-05", to: "2026-10", months: 6 }, evidence: a.evidence, strict: true, excluded: { selfReported: 1, unconfirmedRepair: 0, uncheckedStatement: 0 }, request: requestStamp(id, t),
         claims: [{ k: "average", mode: "yesno", at: 2500, answer: true, currency: "USD", months: 6 }, { k: "rent", mode: "yesno", multiple: 3, rent: 800, answer: true, currency: "USD" }] });
       await cloud.update("incomeRequests", id, { ...answerUpdate(a, fragment), answeredAt: new Date().toISOString() });
       await render();
       if (!document.querySelector(".rq-answer.yes")) throw new Error("request check: the signed answer is not shown");
+      if (!/This passport does not include self-reported items\./.test(document.querySelector(".strict-seal")?.textContent || "") || !/1 item left out: 1 self-reported item\./.test(document.querySelector(".strict-seal").textContent)) throw new Error("request check: the strict statement is not shown");
     } },
     { name: "answered-es", show: async () => {
       await useLang("es"); mountPickerBar(); await render();

@@ -3,6 +3,8 @@ const KEY = "quietproof.settings.v1";
 const defaults = {
   // Deposits the user chose to count as income although they look like transfers, refunds or interest (line keys).
   countAsIncome: [],
+  // Lines whose direction code corrected (debit read as credit or back) that the user confirmed as money in (line keys).
+  confirmedRepairs: [],
 };
 let cache = null, frozen = false;
 export function getSettings() {

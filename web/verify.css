@@ -21,6 +21,7 @@ a { color: var(--primary); }
 .illus { display: block; max-width: 100%; height: auto; margin: 20px 0 0; }
 h1 { font-size: 28px; line-height: 36px; font-weight: 400; margin: 24px 0 4px; }
 .who { color: var(--on-surface-variant); margin: 0 0 20px; }
+.who > span { display: block; }
 .status { display: grid; gap: 8px; margin: 0 0 20px; }
 .st { padding: 12px 16px; border-radius: var(--r-s); font-size: 14px; display: flex; gap: 10px; align-items: flex-start; margin: 0; }
 .st .icon { margin-top: 1px; }
@@ -29,22 +30,25 @@ h1 { font-size: 28px; line-height: 36px; font-weight: 400; margin: 24px 0 4px; }
 .st.bad { background: var(--error-container); color: var(--on-error-container); }
 .facts { border-top: 1px solid var(--outline-variant); margin: 0; padding: 0; list-style: none; }
 .fact { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 16px 0; border-bottom: 1px solid var(--outline-variant); font-size: 15px; }
-.fact span { color: var(--on-surface-variant); }
-.fact b { display: inline-flex; align-items: center; gap: 6px; text-align: right; font-size: 20px; font-weight: 500; white-space: nowrap; }
-.fact b .icon { width: 22px; height: 22px; vertical-align: 0; }
-.fact b.yes { color: var(--good); } .fact b.no { color: var(--error); }
+.fact > .fact-name { color: var(--on-surface-variant); }
+/* Claim values at M3 body-large (16/24), medium weight: the label names the claim, the ⓘ explains it. */
+.fact > b { display: inline-flex; align-items: center; gap: 6px; text-align: right; font-size: 16px; line-height: 24px; font-weight: 500; }
+.fact > b .icon { width: 20px; height: 20px; vertical-align: 0; }
+.fact > b.yes { color: var(--good); } .fact > b.no { color: var(--error); }
 .evidence { background: var(--surface-low); border-radius: var(--r-m); padding: 16px 20px; margin: 20px 0; font-size: 14px; }
 .evidence h2 { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 500; margin: 0 0 6px; color: var(--primary); }
 .method { font-size: 12px; color: var(--on-surface-variant); line-height: 1.6; }
+.key-note { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.6; color: var(--on-surface-variant); margin: 12px 0 0; }
+.key-note .icon { width: 16px; height: 16px; flex: none; margin-top: 2px; }
 .sample { display: flex; gap: 10px; align-items: flex-start; background: var(--tertiary-container); color: var(--on-tertiary-container); border-radius: var(--r-s); padding: 10px 14px; font-size: 13px; margin: 0 0 16px; }
 footer { display: flex; justify-content: space-between; gap: 16px; font-size: 12px; color: var(--on-surface-variant); border-top: 1px dashed var(--outline-variant); padding-top: 14px; margin-top: 18px; flex-wrap: wrap; }
-.facts.void b { text-decoration: line-through; color: var(--on-surface-variant); }
-.facts.void b.yes, .facts.void b.no { color: var(--on-surface-variant); }
+.facts.void .fact > b { text-decoration: line-through; color: var(--on-surface-variant); }
+.facts.void .fact > b.yes, .facts.void .fact > b.no { color: var(--on-surface-variant); }
 @media (max-width: 640px) {
   .cert { padding: 28px 20px; border-radius: var(--r-m); }
   .code, .head-art { margin-left: 0; text-align: left; }
   .head-art { display: none; }
-  .fact { flex-direction: column; align-items: flex-start; gap: 2px; } .fact b { text-align: left; white-space: normal; }
+  .fact { flex-direction: column; align-items: flex-start; gap: 2px; } .fact > b { text-align: left; }
 }
 @media print {
   :root { color-scheme: light; }
@@ -65,6 +69,9 @@ footer { display: flex; justify-content: space-between; gap: 16px; font-size: 12
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .cert.wm::after { filter: invert(1); } }
 @media print { .cert.wm::after { opacity: .12; filter: none !important; -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .actions[hidden] { display: none; }
+.actions { flex-wrap: wrap; align-items: center; }
+.pdf-note { margin: 0; color: var(--on-surface-variant); flex: 1 1 240px; text-align: right; }
+.pdf-note[hidden] { display: none; }
 .st.info { background: var(--surface-low); color: var(--on-surface); border: 1px solid var(--outline-variant); }
 .fx-proofs ul { margin: 6px 0 0; padding-left: 18px; }
 .fx-proofs code { font-size: 12px; overflow-wrap: anywhere; }
@@ -76,3 +83,11 @@ footer { display: flex; justify-content: space-between; gap: 16px; font-size: 12
 .lang-bar { max-width: 760px; margin: 16px auto 0; display: flex; justify-content: flex-end; padding: 0 16px; }
 .lang-pick select { font: inherit; font-size: 14px; height: 36px; padding: 0 10px; border-radius: 999px; border: 1px solid var(--outline-variant); background: var(--surface); color: var(--on-surface); margin-right: 8px; }
 @media print { .lang-bar { display: none; } }
+
+/* Strict passport: a large container near the top (M3 primary container), and the notice on older links. */
+.strict-seal { display: flex; gap: 14px; align-items: flex-start; margin: 16px 0; padding: 18px 20px; border-radius: var(--r-m); background: var(--primary-container); color: var(--on-primary-container); -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.strict-seal > .icon { width: 28px; height: 28px; flex: none; }
+.strict-seal p { margin: 0 0 6px; font-size: 15px; line-height: 1.45; }
+.strict-seal .strict-h { font-size: 18px; line-height: 1.35; margin: 0 0 6px; }
+.strict-seal .strict-left { margin: 0; }
+.strict-old { margin: 12px 0; }

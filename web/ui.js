@@ -57,6 +57,9 @@ export const mark = (tone, label = "") =>
 /** Snackbar (short confirmation at the bottom of the screen, read by screen readers). */
 let snackTimer = null;
 export function snackbar(text) {
+  // The guided demo (?tour=1) drops distracting notes and shortens the others (tour.js sets the hook).
+  const ms = globalThis.__qpTourSnack ? globalThis.__qpTourSnack(text) : 3200;
+  if (!ms) return;
   let bar = document.getElementById("snackbar");
   if (!bar) {
     bar = document.createElement("div");
@@ -66,5 +69,5 @@ export function snackbar(text) {
   bar.textContent = text;
   bar.classList.add("show");
   clearTimeout(snackTimer);
-  snackTimer = setTimeout(() => bar.classList.remove("show"), 3200);
+  snackTimer = setTimeout(() => bar.classList.remove("show"), ms);
 }

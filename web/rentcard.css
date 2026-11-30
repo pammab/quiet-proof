@@ -5,16 +5,16 @@
 .rc-row { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--outline-variant); font-size: 15px; }
 .rc-row:last-child { border-bottom: 0; }
 .rc-row > span { color: var(--on-surface-variant); }
-.rc-row > b { display: inline-flex; align-items: center; gap: 6px; font-size: 18px; font-weight: 500; text-align: right; }
+.rc-row > b { display: inline-flex; align-items: center; gap: 6px; font-size: 16px; line-height: 24px; font-weight: 500; text-align: right; }
 .rc-row > b small { font-size: 13px; font-weight: 400; color: var(--on-surface-variant); }
-.rc-row b .icon { width: 20px; height: 20px; }
-.rc-row b.yes { color: var(--good); } .rc-row b.no { color: var(--error); }
+.rc-row > b .icon { width: 20px; height: 20px; }
+.rc-row > b.yes { color: var(--good); } .rc-row > b.no { color: var(--error); }
 .rc-range { flex-direction: column; align-items: stretch; }
 .rc-range-text > span { color: var(--on-surface-variant); }
 .rc-range dl { display: flex; gap: 24px; flex-wrap: wrap; margin: 6px 0 0; }
 .rc-range dl div { display: flex; flex-direction: column; }
 .rc-range dt { font-size: 13px; color: var(--on-surface-variant); }
-.rc-range dd { margin: 0; font-size: 18px; font-weight: 500; }
+.rc-range dd { margin: 0; font-size: 16px; font-weight: 500; }
 .rc-bar { max-width: 420px; display: block; }
 .rc-track { fill: var(--surface-highest); }
 .rc-band { fill: var(--primary-container); }
@@ -26,13 +26,30 @@
 .rc-ev-table th, .rc-ev-table td { text-align: left; padding: 4px 16px 4px 0; font-weight: 400; }
 .rc-ev-table thead th { color: var(--on-surface-variant); font-size: 13px; }
 .rc-ev-table tbody th { white-space: nowrap; }
-.rc-how { margin-top: 8px; font-size: 14px; }
-.rc-how summary { cursor: pointer; color: var(--primary); font-weight: 500; padding: 6px 0; }
-.rc-how ul { margin: 6px 0 0; padding-left: 20px; }
-.rc-how li { margin: 4px 0; }
-.rc-card.void .rc-row b, .rc-card.void dd { text-decoration: line-through; color: var(--on-surface-variant); }
+.rc-not-shared { margin: 8px 0 0; font-size: 13px; color: var(--on-surface-variant); }
+.rc-card.void .rc-row > b, .rc-card.void dd { text-decoration: line-through; color: var(--on-surface-variant); }
 @media (max-width: 600px) {
   .rc-row { flex-direction: column; align-items: flex-start; gap: 2px; }
   .rc-row > b { text-align: left; }
 }
-@media print { .rc-card { break-inside: avoid; } .rc-how[open] summary ~ * { display: block; } }
+@media print { .rc-card { break-inside: avoid; } }
+
+/* "ⓘ" next to a claim's name (passport/claim-info.js): open on hover, keyboard focus or click/tap; Esc closes. */
+.itip { position: relative; display: inline-block; vertical-align: middle; margin-left: 4px; }
+.itip-btn { display: inline-grid; place-items: center; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 999px; background: transparent;
+  color: var(--primary); font-size: 16px; line-height: 1; cursor: pointer; }
+.itip-btn:hover, .itip.open .itip-btn { background: color-mix(in srgb, var(--primary) 12%, transparent); }
+.itip-pop { display: none; position: absolute; z-index: 5; top: calc(100% + 4px); left: -8px; width: max-content; max-width: min(340px, calc(100vw - 48px));
+  padding: 10px 14px; border-radius: var(--r-s, 8px); background: var(--surface-highest, var(--card)); color: var(--on-surface);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .18); font-size: 13px; line-height: 1.45; font-weight: 400; text-align: left; white-space: normal; }
+.itip-pop ul { margin: 0; padding-left: 16px; }
+.itip-pop li { margin: 2px 0; }
+.itip-pop li::marker { color: var(--on-surface-variant); }
+.itip:hover .itip-pop, .itip-btn:focus-visible + .itip-pop, .itip.open .itip-pop { display: block; }
+.itip.quiet:not(.open) .itip-pop { display: none; }
+@media (max-width: 600px) { .itip { position: static; } .itip-pop { left: 0; right: 0; width: auto; max-width: none; } .rc-row, .fact { position: relative; } }
+@media print { .itip-btn { display: none; } .itip { display: block; margin: 4px 0 0; }
+  .itip-pop { display: block; position: static; box-shadow: none; padding: 0; background: none; color: inherit; font-size: 11px; max-width: none; } }
+
+.rc-strict { display: flex; gap: 8px; align-items: flex-start; margin: 0 0 10px; padding: 10px 12px; border-radius: var(--r-s); background: var(--primary-container); color: var(--on-primary-container); font-size: 14px; font-weight: 500; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+.rc-strict .icon { flex: none; width: 18px; height: 18px; margin-top: 1px; }

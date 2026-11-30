@@ -23,20 +23,34 @@ import * as marketplace from "./views/marketplace.js";
 import * as moneyTaxes from "./views/money-taxes.js";
 import * as moneyReminders from "./views/money-reminders.js";
 import * as moneyAccountant from "./views/money-accountant.js";
-import { getSettings } from "./settings.js";
+import { getSettings, setSetting } from "./settings.js";
 import { isLockOn, isUnlocked, lockScreen } from "./views/lock.js";
 import { startAutoLock, useTestPasskey } from "./lock/lock.js";
 import { t, th, LANGS, currentLang, initAppLang, chooseLang, useLang, appCoverage, englishLeft } from "./i18n/i18n.js";
 import { useMockTranslator } from "./i18n/translate.js";
 import { mountJump, stopJump } from "./views/jump.js";
+import * as workDocuments from "./views/work-documents.js";
+import { startDocs, onDocList, readWaitingDocs } from "./views/documents.js";
+import { startChecks, lastResult as lastChecks } from "./views/checks.js";
+import { localToday } from "./checks/crosscheck.js";
+import { onPageHTML, wireOnPage } from "./views/onpage.js";
+import { openResetDialog } from "./views/reset.js";
+import { lockSupported } from "./lock/lock.js";
 
 // The app is English unless the person picked another language (see initAppLang); a choice reloads the page.
 await initAppLang();
 
-const VIEWS = { passport, portfolio, confirmations, extras, news, clients: clientsView, invoices: invoicesView, time: timeView, work: workView, model, developers, trust, request, settings, marketplace,
+const VIEWS = { passport, documents: workDocuments, portfolio, confirmations, extras, news, clients: clientsView, invoices: invoicesView, time: timeView, work: workView, model, developers, trust, request, settings, marketplace,
   "money-taxes": moneyTaxes, "money-reminders": moneyReminders, "money-accountant": moneyAccountant };
 const $ = (id) => document.getElementById(id);
 attachAI(ai);
+const FIRSTRUN = new URLSearchParams(location.search).has("firstrun");
+// ?tour=1: the presenter's guided demo (tour.js, loaded only then). Set before the first paint: no passkey nudge, and the
+// "On this page" lists start closed (views/onpage.js).
+const TOUR = new URLSearchParams(location.search).get("tour") === "1";
+if (TOUR) window.__qpTourOn = true;
+const NUDGE_SNOOZE_DAYS = 7;
+let lockOk = false, nudgeShown = false, pipelineOn = false; // passkey nudge; the documents pipeline has started
 
 // ---------- demo profile (fictional) ----------
 // The sample's role stays English in the data (other code may quote it); only its display is translated.
@@ -57,15 +71,15 @@ const ctx = { ai, aiMode, aiError, aiErrorDetail, profile: null, device: { state
 // Four areas (navigation rail / bottom bar, in this order: Work, Prove, Money, News); each lists its pages for the
 // sub-navigation. The area ids and routes keep their first names ("money", "grow"), so every old link still works.
 const areaPages = () => ({
-  work: [["work", t("Overview")], ["clients", t("Clients")], ["invoices", t("Invoices")], ["time", t("Projects & time")]],
+  work: [["work", t("Overview")], ["documents", t("Documents")], ["clients", t("Clients")], ["invoices", t("Invoices")], ["time", t("Projects & time")]],
   prove: [["passport", t("Passport")], ["portfolio", t("Portfolio")], ["confirmations", t("Client confirmations")], ["request", t("Landlord request"), true]],
-  money: [["extras", t("Overview")], ["money-taxes", t("Taxes")], ["money-reminders", t("Reminders")], ["money-accountant", t("Accountant")]],
-  grow: [["news", t("Industry news")], ["marketplace", t("Find a verified accountant (preview)")]],
+  money: [["extras", t("Overview")], ["money-taxes", t("Taxes")], ["money-reminders", t("Reminders")], ["money-accountant", t("Accountant")], ["marketplace", t("Find an accountant (preview)")]],
+  grow: [["news", t("Industry news")]], // one page: no sub-navigation chips
 });
 const AREAS = areaPages(); // routes only (labels are read again at each paint, in the current language)
 const areaNames = () => ({ work: t("Work"), prove: t("Prove"), money: t("Money"), grow: t("News") });
-// Long pages get a "Jump to" menu under the lead (views/jump.js).
-const JUMP_ROUTES = new Set(["passport", "work", "extras", "money-taxes", "money-reminders", "money-accountant"]); // shown when 2+ cards
+// Long pages get a "Go to" menu under the lead (views/jump.js).
+const JUMP_ROUTES = new Set(["passport", "documents", "work", "extras", "money-taxes", "money-reminders", "money-accountant"]); // shown when 2+ cards
 function current() {
   const r = location.hash.replace(/^#/, "").split("/")[0];
   return VIEWS[r] ? r : "passport";
@@ -86,10 +100,15 @@ function show() {
   const pages = area ? areaPages()[area].filter(([r, , hidden]) => !hidden || r === route) : [];
   const sub = pages.length > 1 ? `<nav class="subnav" aria-label="${esc(areaNames()[area])}">${pages.map(([r, label]) => `<a href="#${r}" ${r === route ? 'aria-current="page"' : ""}>${esc(label)}</a>`).join("")}</nav>` : "";
   // Titles and leads of translated views are in the dictionaries; the others stay in English (t falls back).
-  main.innerHTML = `${sub}<h2 class="view-title">${esc(t(view.title))}</h2><p class="view-lead">${esc(t(view.lead))}</p><div id="view"></div>`;
+  // "On this page": one short sentence per feature, under the lead (views/onpage.js).
+  main.innerHTML = `${sub}<h2 class="view-title">${esc(t(view.title))}</h2><p class="view-lead">${esc(t(view.lead))}</p>${onPageHTML(route)}<div id="view"></div>`;
+  wireOnPage(main);
   view.render(main.querySelector("#view"), ctx);
   if (JUMP_ROUTES.has(route)) mountJump(main.querySelector("#view")); else stopJump();
   document.title = `${t(view.title)} · Quiet Proof`;
+  paintNudge();
+  // Settings, client answers and choices may have changed since the last run: check again (code; cached AI answers).
+  if (["passport", "documents", "confirmations"].includes(route)) ctx.recheck?.();
 }
 // Same view already shown (e.g. the "Add documents" button rendered it before the hash event): keep it, so an open file
 // picker stays attached. A view with sub-routes (#view/part) must handle those itself.
@@ -116,6 +135,8 @@ $("ai-pill").onclick = () => ctx.go("model");
 ai.onDeviceState((state, extra) => {
   ctx.device = { state, extra };
   paintPill();
+  // Documents saved while the model was not ready are read as soon as it is, whichever page is open.
+  if (state === "ready" && pipelineOn) readWaitingDocs(ctx).catch(() => {});
   if (!navigator.onLine && state !== "downloading") banners();
   // Views repaint only their status parts (never a full re-render, so typed input and focus survive).
   const view = VIEWS[current()];
@@ -136,7 +157,44 @@ function banners() {
   if (aiMode === "mock") {
     b.append(el(`<div class="banner sample">${icon("flask")}<span>${th("**Sample answers.** The AI on this page is simulated for testing; no model runs and nothing is sent.")}</span></div>`));
   }
+  nudgeShown = nudgeWanted();
+  if (nudgeShown) b.append(el(`<div class="banner nudge" id="pk-nudge" role="region" aria-labelledby="pk-nudge-h">${icon("key")}
+    <div class="nudge-body"><b id="pk-nudge-h">${th("Protect your documents with a passkey")}</b>
+      <span class="small">${th("Encrypted in this browser, and unlocked with Windows Hello, Touch ID or your phone — no new password.")}</span>
+      <div class="btn-row"><button class="btn small-btn" type="button" id="pk-now">${icon("lock")}${th("Activate now")}</button>
+        <button class="btn ghost small-btn" type="button" id="pk-later">${th("Remind me later")}</button>
+        <button class="link-btn small" type="button" id="pk-never">${th("Don't show again")}</button></div></div></div>`));
 }
+
+// ---------- passkey nudge ----------
+// Once there is at least one document and the lock is off: a small banner, until the person chooses. "Remind me later"
+// hides it for 7 days, "Don't show again" for good (both kept in settings). Never in ?firstrun=1, never on the screens that
+// already show the lock card, and never while the automated smoke check runs (except its own screen: window.__smokeNudge).
+lockSupported().then((x) => { lockOk = !!x?.ok; paintNudge(); }, () => {});
+function nudgeWanted() {
+  if (FIRSTRUN || TOUR || (window.__smoke && !window.__smokeNudge) || !lockOk || isLockOn() || document.body.dataset.locked) return false;
+  if (!(ctx.docs || []).length || ["trust", "settings"].includes(shown)) return false;
+  const n = getSettings().passkeyNudge || {};
+  if (n.never) return false;
+  return !(n.later && Date.now() < Date.parse(n.later) + NUDGE_SNOOZE_DAYS * 86400000);
+}
+function paintNudge() { if (nudgeWanted() !== nudgeShown) banners(); }
+$("banners").addEventListener("click", async (e) => {
+  const b = e.target.closest("#pk-now, #pk-later, #pk-never");
+  if (!b) return;
+  const n = getSettings().passkeyNudge || {};
+  if (b.id === "pk-never") { setSetting("passkeyNudge", { ...n, never: true }); snackbar(t("You can turn on the lock any time in Profile & settings.")); }
+  else setSetting("passkeyNudge", { ...n, later: new Date().toISOString() });
+  if (b.id === "pk-later") snackbar(t("We will remind you in 7 days."));
+  banners();
+  if (b.id !== "pk-now") return $("main").focus({ preventScroll: true });
+  // "Activate now": the trust screen's lock card, with focus on its button.
+  ctx.go("trust");
+  for (let i = 0; i < 40 && !document.getElementById("lk-on"); i++) await new Promise((r) => setTimeout(r, 75));
+  const on = document.getElementById("lk-on");
+  on?.scrollIntoView({ block: "center" });
+  on?.focus({ preventScroll: true });
+});
 
 // One short announcement per change (the banner itself is not a live region, so it is not re-read on every repaint).
 window.addEventListener("online", () => { banners(); snackbar(t("Back online.")); });
@@ -208,9 +266,9 @@ $("drawer-close").innerHTML = icon("close");
 $("fab-icon").innerHTML = icon("upload");
 $("ai-pill-icon").innerHTML = icon("chip");
 document.querySelectorAll(".rail .tab").forEach((t) => { t.querySelector(".ind").innerHTML = icon(t.dataset.icon); });
-// "Add documents": go to the passport and open the file picker (same click, so the browser allows it).
+// "Add documents": go to Work → Documents and open the file picker (same click, so the browser allows it).
 $("fab").onclick = () => {
-  if (current() !== "passport") { location.hash = "passport"; show(); }
+  if (current() !== "documents") { location.hash = "documents"; show(); }
   const input = $("view")?.querySelector("#file");
   $("view")?.querySelector("#drop")?.scrollIntoView({ block: "center" });
   input?.click();
@@ -222,7 +280,7 @@ paintTheme();
 function paintStatic() {
   $("skip").textContent = t("Skip to content");
   document.querySelector(".brand").setAttribute("aria-label", t("Quiet Proof, go to the passport"));
-  $("tagline").textContent = t("Prove your income and your work. Keep your documents.");
+  $("tagline").textContent = t("Prove your income and portfolio. Organize your work and money. Keep it private.");
   $("ai-pill").title = t("Private AI status");
   $("trust-btn").title = t("Why you can trust Quiet Proof"); $("trust-btn").setAttribute("aria-label", t("Why you can trust Quiet Proof"));
   $("log-btn").title = t("Privacy log: what ran where, and what left this device");
@@ -233,6 +291,7 @@ function paintStatic() {
   $("fab").setAttribute("aria-label", t("Add documents")); document.querySelector(".fab-label").textContent = t("Add documents");
   $("foot-text").textContent = t("Education only, not tax, legal or financial advice. Demo data is fictional.");
   $("foot-dev-link").textContent = t("For developers");
+  $("foot-reset").textContent = t("Reset demo");
   const l = LANGS.find((x) => x.code === currentLang()) || LANGS[0];
   $("lang-code").textContent = l.code === "zh" ? "中" : l.code.toUpperCase();
   $("lang-btn").title = t("Language"); $("lang-btn").setAttribute("aria-label", t("Language: {name}", { name: l.label }));
@@ -276,6 +335,13 @@ if (aiMode === "mock") useTestPasskey(); // test mode only: a fake passkey, so t
 if (aiMode === "mock") useMockTranslator(); // test mode only: a clearly fake translator ("[pt] …"), like ai-mock.js
 if (isLockOn() && !isUnlocked()) await lockScreen($("main"));
 startAutoLock();
+// The documents and their checks live at app level: they are read and checked whichever page is open.
+startDocs(ctx);
+startChecks(ctx, onDocList);
+onDocList(() => paintNudge());
+pipelineOn = true;
+ctx.openReset = () => openResetDialog({ mock: aiMode === "mock" });
+$("foot-reset").onclick = (e) => { e.preventDefault(); ctx.openReset(); };
 ctx.demoProfile = await loadProfile(); // the fictional sample's owner (Ana): the sample stays hers
 // The top-bar profile opens "Profile & settings"; a name typed there replaces the demo one on passports.
 function paintProfile() {
@@ -319,13 +385,13 @@ window.__smokeScreens = [
   { name: "extras", show: async () => ctx.go("extras") },
   { name: "documents-waiting", show: async () => {
     const { sampleInvoice } = await import("./dev/sample-files.js");
-    ctx.go("passport");
+    ctx.go("documents");
     await new Promise((r) => setTimeout(r, 100));
     await $("view")._docs.add([await sampleInvoice()]);
   } },
   { name: "phone-capture", show: async () => {
     // The phone side is simulated in this same browser (mock relay): a fictional receipt photo, locked and sent.
-    ctx.go("passport");
+    ctx.go("documents");
     await new Promise((r) => setTimeout(r, 100));
     document.getElementById("phone-add").click();
     let dlg = null;
@@ -346,9 +412,26 @@ window.__smokeScreens = [
   { name: "passport-ready", show: async () => { ctx.go("passport"); await new Promise((r) => setTimeout(r, 800)); } },
   { name: "documents-all", show: async () => {
     const { sampleFiles } = await import("./dev/sample-files.js");
+    ctx.go("documents");
+    for (let i = 0; i < 20 && !$("view")?._docs; i++) await new Promise((r) => setTimeout(r, 50));
     await $("view")._docs.add(await sampleFiles());
+    // Read while another page is open: the checks run at app level, and the Passport page gets them.
+    ctx.go("passport");
+    for (let i = 0; i < 60 && document.getElementById("pp-card")?.hidden !== false; i++) await new Promise((r) => setTimeout(r, 100));
+    if (document.getElementById("pp-card")?.hidden !== false) throw new Error("documents check: no passport after adding documents");
+    if (document.getElementById("docs-card") || document.getElementById("checks-card")) throw new Error("documents check: the documents or checks are still on the Passport page");
+    if (!/Your documents are in Work → Documents \(\d+\)/.test(document.getElementById("pp-docs-line")?.textContent || "") || !document.querySelector('#pp-docs-line a[href="#documents"]')) throw new Error("documents check: no line with a link to Work → Documents on the Passport page");
+    ctx.go("documents");
+    for (let i = 0; i < 40 && document.getElementById("checks-card")?.hidden !== false; i++) await new Promise((r) => setTimeout(r, 100));
+    const chips = [...document.querySelectorAll(".subnav a")].map((a) => a.getAttribute("href")).join(" ");
+    if (chips !== "#work #documents #clients #invoices #time") throw new Error(`documents check: the Work sub-navigation is wrong (${chips})`);
+    for (const id of ["drop", "file", "demo-docs", "phone-add", "docs-card", "docs", "checks-card", "pay-card"]) if (!document.getElementById(id)) throw new Error(`documents check: #${id} is missing`);
+    if (document.getElementById("pay-card").hidden || document.querySelector("#checks-card table.pay")) throw new Error("documents check: the payments are not in their own card");
+    window.scrollTo(0, 0);
   } },
   { name: "passport-link", show: async () => {
+    ctx.go("passport");
+    for (let i = 0; i < 40 && !document.getElementById("pp-rent"); i++) await new Promise((r) => setTimeout(r, 100));
     await new Promise((r) => setTimeout(r, 400));
     const rent = document.getElementById("pp-rent");
     rent.value = "1200"; rent.dispatchEvent(new Event("input", { bubbles: true }));
@@ -360,6 +443,20 @@ window.__smokeScreens = [
     const link = document.getElementById("pp-link-text")?.value || "";
     const payload = JSON.parse(atob(link.split("#")[1].split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
     if (!payload.claims.some((c) => c.k === "rentCard")) throw new Error("rent card check: the signed link has no rent check card");
+    if (!Number.isInteger(payload.evidence?.userChosen)) throw new Error("passport check: the signed evidence has no userChosen count");
+  } },
+  // The builder table: each claim is Claim | Share as, then one row across both columns with what the viewer sees and
+  // what it means.
+  { name: "passport-builder-rows", show: async () => {
+    const table = document.querySelector("#pp-card table.pp");
+    if ([...table.querySelectorAll("thead th")].map((x) => x.textContent.trim()).join("|") !== "Claim|Share as") throw new Error("builder check: the header is not Claim | Share as");
+    const claims = table.querySelectorAll("tr.pp-claim-row"), sees = table.querySelectorAll("tr.pp-sees-row");
+    if (claims.length !== 6 || sees.length !== 6 || [...claims].some((r) => r.nextElementSibling?.classList.contains("pp-sees-row") !== true || r.children.length !== 2)) throw new Error("builder check: a claim is not two rows");
+    if ([...sees].some((r) => r.children.length !== 1 || r.firstElementChild.colSpan !== 2 || !/^What the viewer sees:/.test(r.textContent.trim()))) throw new Error("builder check: the viewer row does not span both columns");
+    const avg = document.getElementById("pp-sees-average");
+    if (!avg.querySelector(".pp-sees-text b") || !/^(Yes means|The exact average|All counted deposits)/.test(avg.querySelector(".pp-means")?.textContent || "")) throw new Error(`builder check: no plain explanation for the average (${avg.textContent.trim().slice(0, 120)})`);
+    if (!document.getElementById("pp-mode-average-yesno") || !document.querySelector('[data-claim="average"]')) throw new Error("builder check: the share buttons lost their ids");
+    table.scrollIntoView({ block: "start" });
   } },
   { name: "passport-month", show: async () => {
     const card = document.getElementById("ms-card");
@@ -381,11 +478,19 @@ window.__smokeScreens = [
     await new Promise((r) => setTimeout(r, 300));
   } },
   { name: "jump-menu", show: async () => {
-    // "Jump to" on the passport with the sample read: every visible card by its heading; choosing one scrolls and focuses.
+    // "Go to" on the passport with the sample read: every visible card by its heading; choosing one scrolls and focuses.
     window.scrollTo(0, 0);
     await new Promise((r) => setTimeout(r, 400)); // the list is rebuilt shortly after cards change
     const sel = document.getElementById("jump-sel");
-    if (!sel || document.getElementById("jump").hidden) throw new Error("jump check: no Jump to menu on the passport");
+    if (!sel || document.getElementById("jump").hidden) throw new Error("jump check: no Go to menu on the passport");
+    if (document.querySelector("#jump .jump-label")?.textContent !== t("Go to")) throw new Error("jump check: the menu is not called “Go to”");
+    // Page order: the passport, your month, income by month, proof strength, signs of editing, the cover letter, then the two short cards.
+    const order = ["#pp-docs-line", "#pp-card", "#ms-card", "#tl-card", "#ps-card", "#tp-card", "#cl-card"].map((q) => document.querySelector(q));
+    if (order.some((c) => !c)) throw new Error("order check: a Passport card is missing");
+    const after = (a, b) => !!(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+    if (order.some((c, i) => i && !after(order[i - 1], c))) throw new Error("order check: the Passport cards are not in the expected order");
+    const last2 = [...$("view").querySelectorAll(":scope > .grid > .card:not(.wide)")];
+    if (last2.length !== 2 || !last2.every((c) => after(order.at(-1), c))) throw new Error("order check: “What you can prove” and “How strong is each proof?” are not at the end");
     if (sel.options[0].value !== "" || sel.options[0].text !== t("Choose a section")) throw new Error("jump check: no placeholder");
     const names = [...sel.options].slice(1).map((o) => o.text);
     if (names.length < 5) throw new Error(`jump check: only ${names.length} sections listed`);
@@ -395,7 +500,9 @@ window.__smokeScreens = [
     const cards = [...$("view").querySelectorAll('.card, [id$="-card"]')].filter((c) => c.querySelector("h2") && c.getClientRects().length && !c.closest("[hidden]"));
     if (cards.findIndex((c) => c === tl) > -1 && names.length > cards.length) throw new Error("jump check: more sections than visible cards");
     sel.value = String(i); sel.dispatchEvent(new Event("change", { bubbles: true }));
-    await new Promise((r) => setTimeout(r, 900)); // smooth scroll
+    // Smooth scroll: wait until it settles (the card is further down now that the passport comes first).
+    let y = -1;
+    for (let k = 0; k < 40 && window.scrollY !== y; k++) { y = window.scrollY; await new Promise((r) => setTimeout(r, 250)); }
     const h = tl.querySelector("h2"), box = tl.getBoundingClientRect();
     if (document.activeElement !== h || h.getAttribute("tabindex") !== "-1") throw new Error("jump check: focus is not on the card's heading");
     if (box.top < 0 || box.top > innerHeight * 0.5) throw new Error(`jump check: the card is not in view (top ${Math.round(box.top)})`);
@@ -507,9 +614,51 @@ window.__smokeScreens = [
   { name: "letter-written", show: async () => {
     document.getElementById("rc-approve").click();
     await new Promise((r) => setTimeout(r, 500));
+    // The figures are a read-only block from code with the seal line, and the copy is what is shown.
+    const L = $("view")._letter;
+    // No link signed with these exact choices yet: no seal line, and the block says where the figures come from.
+    const status = () => document.querySelector(".cl-seal-status").textContent;
+    if (L.link()) throw new Error("letter check: a link signed with other choices is named");
+    // No figures and no "Edit figures" until a link is signed with these choices.
+    if (!/Create a signed link first to add your figures\./.test(status()) || /From my income passport|This letter itself is not signed/.test(L.text()) || document.getElementById("cl-edit-figs")) throw new Error("letter check: a strict letter has figures without a matching signed link");
+    // Sign a link with these choices: now the letter names it.
+    document.getElementById("pp-create").click();
+    for (let i = 0; i < 40 && !L.link(); i++) await new Promise((r) => setTimeout(r, 100));
+    const made = (getSettings().sharedPassports || []).at(-1);
+    window.__strictLink = made.link;
+    if (!L.link() || L.link().id !== made.id || !made.claimsHash) throw new Error("letter check: the link signed with these choices is not matched");
+    const figs = document.getElementById("cl-figs");
+    if (!figs || figs.tagName !== "PRE" || !L.sealed()) throw new Error("letter check: the figures are not a sealed read-only block");
+    if (!/Figures from your signed link \(/.test(status())) throw new Error(`letter check: the block does not name the signed link (${status()})`);
+    const text = L.text();
+    if (!/From my income passport/.test(text) || !text.includes("These figures are the ones in my signed passport link below; open it to check them. This letter itself is not signed.\n" + made.link) || !/Kind regards/.test(text)) throw new Error("letter check: the copied letter lacks the figures, the seal line with its link or the closing");
+    const signed = JSON.parse(atob(made.link.split("#")[1].split(".")[1].replace(/-/g, "+").replace(/_/g, "/")));
+    if (signed.strict !== true || !signed.excluded || !["selfReported", "unconfirmedRepair", "uncheckedStatement"].every((k) => Number.isInteger(signed.excluded[k]))) throw new Error("strict check: the signed link is not marked strict with its left-out counts");
+    if (document.getElementById("cl-edit-figs")) throw new Error("strict check: Edit figures is shown on a strict letter");
+    if (/certif|verified by/i.test(text.replace(/not verified by a bank/g, ""))) throw new Error("letter check: the letter claims a certification");
     document.getElementById("cl-card")?.scrollIntoView();
   } },
+  // Every passport is strict: the builder says so at the top, with what was left out; there is no switch. Changing a choice
+  // takes the figures out of the letter (no matching signed link), and changing it back brings them back.
+  { name: "strict-builder", show: async () => {
+    const box = document.getElementById("pp-strict-left");
+    if (document.getElementById("pp-strict") || !box || box.closest("#pp-body").firstElementChild !== box) throw new Error("strict check: the builder has a switch, or the statement is not at the top");
+    if (!/^Your passport does not include self-reported items \((nothing left out|1 left out: .+|\d+ left out: .+)\)\./.test(box.querySelector("b").textContent.trim())) throw new Error(`strict check: the owner statement is wrong (${box.textContent.trim().slice(0, 120)})`);
+    const L = $("view")._letter;
+    const was = document.querySelector('input[name="pp-mode-monthsAbove"]:checked').value;
+    document.getElementById(`pp-mode-monthsAbove-${was === "yesno" ? "exact" : "yesno"}`).click();
+    for (let i = 0; i < 20 && L.sealed(); i++) await new Promise((r) => setTimeout(r, 50));
+    if (L.sealed() || document.getElementById("cl-figs") || !/Create a signed link first to add your figures\./.test(document.querySelector(".cl-seal-status").textContent) || /From my income passport/.test(L.text())) throw new Error("letter check: figures without a matching signed link");
+    if (document.getElementById("cl-edit-figs") || document.getElementById("cl-restore-figs")) throw new Error("letter check: the figures can still be edited");
+    document.getElementById("cl-figs-box").scrollIntoView({ block: "center" });
+    window.__restoreFigs = async () => {
+      document.getElementById(`pp-mode-monthsAbove-${was}`).click();
+      for (let i = 0; i < 20 && !L.sealed(); i++) await new Promise((r) => setTimeout(r, 50));
+      if (!L.sealed() || L.link()?.link !== window.__strictLink) throw new Error("letter check: the figures did not come back with the matching signed link");
+    };
+  } },
   { name: "confirmations-created", show: async () => {
+    await window.__restoreFigs?.(); delete window.__restoreFigs;
     ctx.go("confirmations");
     await new Promise((r) => setTimeout(r, 600));
     const sel = document.getElementById("cf-pay");
@@ -529,8 +678,9 @@ window.__smokeScreens = [
     await new Promise((r) => setTimeout(r, 400));
   } },
   { name: "passport-confirmed", show: async () => {
-    ctx.go("passport");
-    await new Promise((r) => setTimeout(r, 900));
+    ctx.go("documents");
+    for (let i = 0; i < 40 && !/Client-confirmed\s*[1-9]/.test(document.getElementById("checks-card")?.textContent || ""); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!/Client-confirmed\s*[1-9]/.test(document.getElementById("checks-card")?.textContent || "")) throw new Error("checks: the client's answer is not counted");
     document.getElementById("checks-card")?.scrollIntoView();
   } },
   { name: "portfolio-ready", show: async () => {
@@ -621,7 +771,7 @@ window.__smokeScreens = [
     document.getElementById("pf-cs-out")?.scrollIntoView({ block: "center" });
   } },
   { name: "demo-documents", show: async () => {
-    ctx.go("passport");
+    ctx.go("documents");
     await new Promise((r) => setTimeout(r, 300));
     document.getElementById("demo-docs").click();
     const { listDocs } = await import("./intake/intake.js");
@@ -629,6 +779,255 @@ window.__smokeScreens = [
     for (let t = 0; t < 40 && !names.includes("invoice-INV-1055.pdf"); t++) { await new Promise((r) => setTimeout(r, 250)); names = (await listDocs()).map((d) => d.name); }
     if (!names.includes("statement-2026-05.csv") || !names.includes("invoice-INV-1055.pdf")) throw new Error("demo check: sample documents were not added");
     document.getElementById("docs-card")?.scrollIntoView();
+  } },
+  // Adding the sample twice: one compact line ("N files skipped (already added)") with a Details list, not one block per file.
+  { name: "documents-skipped", show: async () => {
+    const { listDocs } = await import("./intake/intake.js");
+    for (let t = 0; t < 80 && (await listDocs()).some((d) => ["reading"].includes(d.status)); t++) await new Promise((r) => setTimeout(r, 200));
+    for (let t = 0; t < 150 && document.getElementById("demo-docs").disabled; t++) await new Promise((r) => setTimeout(r, 200)); // the first add is still reading
+    document.getElementById("skipped").innerHTML = "";
+    document.getElementById("demo-docs").click();
+    for (let i = 0; i < 60 && !document.querySelector("#skipped .notice"); i++) await new Promise((r) => setTimeout(r, 100));
+    const box = document.getElementById("skipped"), n = box.querySelector(".notice");
+    if (!n || box.querySelectorAll(".notice").length !== 1 || box.querySelector(".state-msg")) throw new Error("skipped check: not one compact notice");
+    const m = n.querySelector(".notice-line").textContent.match(/^(\d+) files skipped \(already added\)$/);
+    if (!m || Number(m[1]) < 10) throw new Error(`skipped check: the line is wrong (${n.textContent.trim().slice(0, 80)})`);
+    if (n.querySelectorAll(".notice-more li").length !== Number(m[1]) || n.querySelector(".notice-more").open) throw new Error("skipped check: the Details list is wrong or open");
+    if (n.getBoundingClientRect().height > 60) throw new Error(`skipped check: the notice is not compact (${Math.round(n.getBoundingClientRect().height)}px)`);
+    document.getElementById("add-card").scrollIntoView({ block: "start" });
+  } },
+  { name: "documents-skipped-details", show: async () => {
+    const n = document.querySelector("#skipped .notice");
+    n.querySelector(".notice-more summary").click();
+    await new Promise((r) => setTimeout(r, 100));
+    if (!n.querySelector(".notice-more").open) throw new Error("skipped check: Details did not open");
+    window.__closeSkipped = () => { n.querySelector("[data-notice-close]").click(); if (document.querySelector("#skipped .notice")) throw new Error("skipped check: the close button did not work"); };
+  } },
+  // Find a document: search, type, status, and the date and amount ranges under "More filters" (code, on this device).
+  { name: "documents-filter", show: async () => {
+    window.__closeSkipped?.(); delete window.__closeSkipped;
+    const { listDocs } = await import("./intake/intake.js");
+    const { filterDocs } = await import("./views/documents.js");
+    const all = await listDocs();
+    const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
+    const shownIds = () => [...document.querySelectorAll("#docs > li.doc")].map((li) => li.dataset.id);
+    const expect = (f, what) => {
+      const want = filterDocs(all, { q: "", kind: "all", status: "all", from: "", to: "", min: "", max: "", ...f }).map((d) => d.id);
+      const got = shownIds();
+      if (got.length !== Math.min(5, want.length) || got.some((id) => !want.includes(id))) throw new Error(`filter check (${what}): shows ${got.length}, expected ${Math.min(5, want.length)} of ${want.length}`);
+      return want.length;
+    };
+    set("docs-q", "INV-1055");
+    if (expect({ q: "INV-1055" }, "search") < 1 || ![...document.querySelectorAll("#docs > li.doc")].every((li) => /1055/.test(li.textContent))) throw new Error("filter check: search by invoice number");
+    set("docs-q", "juniper");
+    if (expect({ q: "juniper" }, "client") < 1) throw new Error("filter check: search by client found nothing");
+    set("docs-q", "");
+    set("docs-kind", "statement");
+    if (expect({ kind: "statement" }, "type") < 2 || ![...document.querySelectorAll("#docs > li.doc .doc-sum")].every((x) => /Statement/.test(x.textContent))) throw new Error("filter check: type Statements");
+    set("docs-kind", "all"); set("docs-st", "look"); expect({ status: "look" }, "needs a look");
+    set("docs-st", "read"); expect({ status: "read" }, "read");
+    set("docs-st", "all");
+    document.getElementById("docs-more").open = true;
+    set("docs-kind", "invoice"); set("docs-min", "1000"); set("docs-max", "2000");
+    const n = expect({ kind: "invoice", min: "1000", max: "2000" }, "amount");
+    if (n < 1 || !/of \d+ documents match/.test(document.getElementById("docs-shown").textContent) || document.getElementById("docs-clear").hidden) throw new Error("filter check: no count or no Clear filters");
+    set("docs-from", "2026-03-01"); set("docs-to", "2026-06-30");
+    expect({ kind: "invoice", min: "1000", max: "2000", from: "2026-03-01", to: "2026-06-30" }, "dates");
+    document.getElementById("docs-card").scrollIntoView({ block: "start" });
+  } },
+  { name: "documents-show-all", show: async () => {
+    document.getElementById("docs-clear").click();
+    document.getElementById("docs-more").open = false;
+    const { listDocs } = await import("./intake/intake.js");
+    const n = (await listDocs()).length;
+    if (document.getElementById("docs-count").textContent !== `(${n})` || !/No limit on the number of documents/.test(document.getElementById("docs-card").textContent)) throw new Error("show-all check: no count or no 'no limit' line");
+    if (document.querySelectorAll("#docs > li.doc").length !== Math.min(5, n)) throw new Error("show-all check: the list does not start with 5");
+    const b = document.getElementById("docs-all");
+    if (b.hidden || b.textContent !== `Show all (${n})`) throw new Error(`show-all check: the button says "${b.textContent}"`);
+    b.click();
+    if (document.querySelectorAll("#docs > li.doc").length !== n || b.textContent !== "Show less" || b.getAttribute("aria-expanded") !== "true") throw new Error("show-all check: Show all did not list every document");
+    b.click();
+    if (document.querySelectorAll("#docs > li.doc").length !== 5) throw new Error("show-all check: Show less did not collapse the list");
+    const added = [...document.querySelectorAll("#docs > li.doc")].map((li) => li.dataset.id);
+    const newest = (await listDocs()).sort((a, c) => String(c.addedAt).localeCompare(String(a.addedAt))).slice(0, 5).map((d) => d.id);
+    if (added.join() !== newest.join()) throw new Error("show-all check: the 5 shown are not the most recent");
+    document.getElementById("docs-card").scrollIntoView({ block: "start" });
+  } },
+  { name: "payments-filter", show: async () => {
+    const card = document.getElementById("pay-card");
+    const rows = () => [...card.querySelectorAll("tbody tr")];
+    const total = Number((document.getElementById("pay-count").textContent.match(/\d+/) || [0])[0]);
+    if (card.hidden || total < 6 || rows().length !== 5) throw new Error(`payments check: not collapsed to 5 rows (${rows().length} of ${total})`);
+    const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event(el.tagName === "SELECT" ? "change" : "input", { bubbles: true })); };
+    set("pay-q", "juniper");
+    if (!rows().length || !rows().every((r) => /juniper/i.test(r.textContent))) throw new Error("payments check: the payer search does not work");
+    set("pay-q", ""); set("pay-level", "cross-checked");
+    if (!rows().length || !rows().every((r) => r.querySelector(".lvl-cross-checked"))) throw new Error("payments check: the evidence filter does not work");
+    const shown = document.getElementById("pay-shown").textContent, found = Number((shown.match(/^(\d+) of \d+ payments match/) || [])[1]);
+    if (!found) throw new Error(`payments check: no count (${shown})`);
+    const b = document.getElementById("pay-all");
+    if (found > 5) { b.click(); if (rows().length !== found || b.textContent !== "Show less") throw new Error("payments check: Show all does not list every match"); }
+    else if (!b.hidden || rows().length !== found) throw new Error("payments check: rows and count differ");
+    card.scrollIntoView({ block: "start" });
+  } },
+  // Reconciliation (Work → Documents): the four evidence levels as a 2 × 2 grid, the statement totals folded under one line
+  // (those that do not add up stay in view), "Things to look at" compact.
+  { name: "reconciliation", show: async () => {
+    const card = document.getElementById("checks-card");
+    if (!card || card.hidden) throw new Error("reconciliation check: no card");
+    const h = card.querySelector("h2");
+    if (!/^Reconciliation/.test(h.textContent.trim())) throw new Error(`reconciliation check: the heading is "${h.textContent.trim()}"`);
+    await new Promise((r) => setTimeout(r, 400)); // the Go to menu is rebuilt shortly after cards change
+    if (![...document.getElementById("jump-sel").options].some((o) => o.text === "Reconciliation")) throw new Error("reconciliation check: not in the Go to menu");
+    if (!/Reconcile statements/.test(document.getElementById("onpage")?.textContent || "")) throw new Error("reconciliation check: not in the On this page list");
+    const tiles = [...card.querySelectorAll(".levels .lvl-tile")], box = tiles.map((x) => x.getBoundingClientRect());
+    const order = tiles.map((x) => x.querySelector(".lvl").className.replace(/.*lvl-/, ""));
+    if (order.join() !== "self-reported,documented,cross-checked,client-confirmed") throw new Error(`reconciliation check: level order ${order}`);
+    if (Math.abs(box[0].top - box[1].top) > 1 || Math.abs(box[2].top - box[3].top) > 1 || box[2].top <= box[0].bottom - 1 || Math.abs(box[0].left - box[2].left) > 1) throw new Error("reconciliation check: the levels are not a 2 × 2 grid");
+    if (tiles.some((x) => !x.querySelector(".lvl-bar i") || !/^\d+$/.test(x.querySelector("b").textContent))) throw new Error("reconciliation check: a tile has no count or bar");
+    const line = document.getElementById("tot-line")?.textContent || "";
+    const m = line.match(/^(\d+) statements? adds? up · (\d+) (?:don't|doesn't) add up/);
+    if (!m || Number(m[1]) < 10) throw new Error(`reconciliation check: no one-line summary (${line})`);
+    const ok = document.getElementById("tot-ok"), b = card.querySelector("button[data-totals]");
+    if (!ok.hidden || b.textContent.trim() !== "Show all" || b.getAttribute("aria-expanded") !== "false") throw new Error("reconciliation check: the totals are not folded");
+    const bad = [...card.querySelectorAll(".checks.compact:not(#tot-ok) li")].length;
+    if (Number(m[2]) && bad < Number(m[2])) throw new Error("reconciliation check: a statement that does not add up is hidden");
+    b.click();
+    const ok2 = document.getElementById("tot-ok"), b2 = card.querySelector("button[data-totals]");
+    if (ok2.hidden || ok2.querySelectorAll("li").length !== Number(m[1]) || b2.textContent.trim() !== "Show less" || b2.getAttribute("aria-expanded") !== "true" || document.activeElement !== b2) throw new Error("reconciliation check: Show all does not list every statement");
+    b2.click();
+    if (!document.getElementById("tot-ok").hidden) throw new Error("reconciliation check: Show less does not fold them");
+    if (!card.querySelector("h3.sub + ul.checks.compact")) throw new Error("reconciliation check: Things to look at is not compact");
+    card.scrollIntoView({ block: "start" });
+  } },
+  // A level's tip: opened by a tap (and by hover or keyboard focus), Esc closes; the "Count as income" tip on focus.
+  { name: "reconciliation-level-tip", show: async () => {
+    const card = document.getElementById("checks-card");
+    const tile = card.querySelectorAll(".lvl-tile")[2], btn = tile.querySelector(".lvl-btn"), pop = document.getElementById(btn.getAttribute("aria-controls"));
+    if (!pop || btn.hasAttribute("aria-describedby") || pop.querySelectorAll("li").length < 2) throw new Error("level tip check: the tile's tip is not a plain disclosure");
+    if (!/Cross-checked:/.test(pop.textContent) || !/proof strength/.test(pop.textContent)) throw new Error(`level tip check: wrong text (${pop.textContent.slice(0, 80)})`);
+    const shown = () => getComputedStyle(pop).display !== "none";
+    if (shown()) throw new Error("level tip check: open before it is asked for");
+    btn.click();
+    if (!shown() || btn.getAttribute("aria-expanded") !== "true") throw new Error("level tip check: a tap does not open it");
+    btn.focus();
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+    if (shown() || btn.getAttribute("aria-expanded") !== "false") throw new Error("level tip check: Esc does not close it");
+    const count = card.querySelector(".act-tip button[data-count]");
+    if (count) {
+      const tip = document.getElementById(count.getAttribute("aria-describedby"));
+      if (!tip || !/You can undo it\./.test(tip.textContent) || !/does not raise your proof strength/.test(tip.textContent) || !/sees that you chose it/.test(tip.textContent)) throw new Error("count tip check: no true tip");
+      count.focus();
+      if (getComputedStyle(tip).display === "none") throw new Error("count tip check: not shown on keyboard focus");
+      count.blur();
+    }
+    btn.blur();
+    card.scrollIntoView({ block: "start" });
+    btn.click(); // left open for the screenshot (the next screen's first click closes it)
+    await new Promise((r) => setTimeout(r, 100));
+  } },
+  // "Count as income": the deposit is counted as self-reported (the person's own choice), never as documented; "Don't
+  // count" puts it back. Proof strength is not raised by it.
+  { name: "count-as-income", show: async () => {
+    const card = document.getElementById("checks-card");
+    const count = card.querySelector(".act-tip button[data-count]");
+    if (!count) throw new Error("count check: the demo has no deposit to count");
+    const key = count.dataset.count;
+    const { proofStrength, WINDOW } = await import("./engine/strength.js");
+    const { computeClaims } = await import("./engine/proof.js");
+    const score = () => { const r = lastChecks(), st = (ctx.docs || []).filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
+      return proofStrength(computeClaims({ payments: r.payments, statements: st, months: WINDOW }), r.payments, { today: ctx.today || localToday() }); };
+    const before = score(), wait = async (ok) => { for (let i = 0; i < 40 && !ok(); i++) await new Promise((r) => setTimeout(r, 100)); };
+    count.click();
+    await wait(() => lastChecks()?.payments.some((p) => p.key === key));
+    const p = lastChecks().payments.find((x) => x.key === key);
+    if (!p || p.level !== "self-reported" || !p.userChosen) throw new Error(`count check: the counted deposit is ${p?.level}, not self-reported by choice`);
+    const after = score();
+    if (after.parts.some((x, i) => x.points > before.parts[i].points)) throw new Error("count check: a deposit counted by choice raised proof strength");
+    const lvl = document.getElementById("pay-level"); lvl.value = "self-reported"; lvl.dispatchEvent(new Event("change", { bubbles: true }));
+    const row = [...document.querySelectorAll("#pay-body tr")].find((tr) => tr.querySelector(`[data-count="${CSS.escape(key)}"][data-undo]`));
+    if (!row || !/You chose to count it as income, so it is self-reported/.test(row.textContent) || !row.querySelector(".lvl-self-reported")) throw new Error("count check: the payment row does not say it was your choice");
+    const undoTip = document.getElementById(row.querySelector("[data-undo]").getAttribute("aria-describedby"));
+    if (!/no longer shows it as your own choice/.test(undoTip?.textContent || "")) throw new Error("count check: the Don't count tip is not updated");
+    row.scrollIntoView({ block: "center" });
+    await new Promise((r) => setTimeout(r, 50));
+    window.__countKey = key;
+  } },
+  { name: "count-as-income-undo", show: async () => {
+    const key = window.__countKey;
+    document.querySelector(`#pay-body [data-count="${CSS.escape(key)}"][data-undo]`).click();
+    for (let i = 0; i < 40 && lastChecks()?.payments.some((p) => p.key === key); i++) await new Promise((r) => setTimeout(r, 100));
+    if (lastChecks().payments.some((p) => p.key === key) || !lastChecks().notCounted.some((n) => n.key === key)) throw new Error("count check: Don't count did not put it back");
+    const lvl = document.getElementById("pay-level"); lvl.value = "all"; lvl.dispatchEvent(new Event("change", { bubbles: true }));
+    document.getElementById("checks-card").scrollIntoView({ block: "start" });
+  } },
+  // ?mockfail=direction (node tools/smoke.mjs --pages index.html --query mockfail=direction): the October picture is read
+  // with the BLOOM credit as a debit, as Gemini Nano did; code flips that one line, and the document is yellow with the note.
+  ...(aiMode === "mock" && new URLSearchParams(location.search).getAll("mockfail").some((v) => v.startsWith("direction")) ? [{ name: "statement-direction-repaired", show: async () => {
+    const { listDocs, addFiles } = await import("./intake/intake.js");
+    ctx.go("documents");
+    if (!ai.deviceReady()) await ai.prepareDeviceModel();
+    const name = "statement-2026-10.png";
+    if (!(await listDocs()).some((d) => d.name === name)) {
+      const blob = await (await fetch("data/demo/" + name)).blob();
+      await addFiles([new File([blob], name, { type: "image/png" })], ai);
+    }
+    let d = null;
+    for (let i = 0; i < 60 && !["green", "yellow", "red"].includes((d = (await listDocs()).find((x) => x.name === name))?.status); i++) await new Promise((r) => setTimeout(r, 100));
+    if (d?.status !== "yellow" || !/^The direction of “BLOOM STUDIO LLC ACH 4471” was corrected by code/.test(d.warnings[0] || "")) throw new Error(`direction check: not repaired (${d?.status}: ${(d?.warnings || []).join(" ")})`);
+    const bloom = d.data.lines.find((l) => /BLOOM/.test(l.description));
+    if (bloom.direction !== "credit" || d.data.period.to !== "2026-10-31") throw new Error("direction check: the line or the period is wrong");
+    for (let i = 0; i < 40 && !document.getElementById("docs-q"); i++) await new Promise((r) => setTimeout(r, 100));
+    const q = document.getElementById("docs-q"); q.value = "statement-2026-10"; q.dispatchEvent(new Event("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    const li = document.querySelector(`#docs > li.doc[data-id="${d.id}"]`);
+    if (!li || !/was corrected by code/.test(li.textContent) || !li.querySelector(".chip-repaired")) throw new Error("direction check: the note or the chip is not shown on the document");
+    // The flipped credit is self-reported and not counted until confirmed on its payment row.
+    const key = `${d.id}:${d.data.lines.indexOf(bloom)}`;
+    for (let i = 0; i < 40 && !lastChecks()?.payments.some((p) => p.key === key); i++) await new Promise((r) => setTimeout(r, 100));
+    const pay = () => lastChecks().payments.find((p) => p.key === key);
+    if (pay()?.level !== "self-reported" || !pay().repairPending) throw new Error(`direction check: the corrected line is ${pay()?.level}, not self-reported until confirmed`);
+    const q2 = document.getElementById("pay-q"); q2.value = String(bloom.amount); q2.dispatchEvent(new Event("input", { bubbles: true }));
+    const btn = document.querySelector(`[data-confirm-line="${CSS.escape(key)}"]:not([data-undo])`);
+    if (!btn || !btn.closest("tr").querySelector(".chip-repaired")) throw new Error("direction check: no chip or Confirm this line on the payment row");
+    btn.click();
+    for (let i = 0; i < 40 && pay()?.repairPending; i++) await new Promise((r) => setTimeout(r, 100));
+    if (pay()?.level === "self-reported" || !/confirmed by you/.test(pay().how)) throw new Error("direction check: confirming the line did not count it");
+    q2.value = ""; q2.dispatchEvent(new Event("input", { bubbles: true }));
+    document.getElementById("docs-card").scrollIntoView({ block: "start" });
+  } }, { name: "statement-direction-cleared", show: async () => {
+    const q = document.getElementById("docs-q"); q.value = ""; q.dispatchEvent(new Event("input", { bubbles: true }));
+  } }] : []),
+  // "On this page": every page has 1–5 short sentences under the lead; closing it is remembered for that page.
+  { name: "on-this-page", show: async () => {
+    if (!document.getElementById("pay-all").hidden && document.getElementById("pay-all").textContent === "Show less") document.getElementById("pay-all").click();
+    const set = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); };
+    set("pay-level", "all");
+    const { onPageRoutes } = await import("./views/onpage.js");
+    const need = [...Object.values(AREAS).flat().map(([r]) => r), "settings", "model", "trust"];
+    const missing = need.filter((r) => !onPageRoutes().includes(r));
+    if (missing.length) throw new Error(`on-this-page check: no list for ${missing.join(", ")}`);
+    for (const r of need) {
+      const div = document.createElement("div"); div.innerHTML = onPageHTML(r);
+      const items = [...div.querySelectorAll("li")].map((li) => li.textContent);
+      if (items.length < 1 || items.length > 5) throw new Error(`on-this-page check: ${r} has ${items.length} items`);
+      const bad = items.find((x) => !/^[A-Z][a-z]+\b/.test(x) || x.length > 90 || !/[.)]$/.test(x));
+      if (bad) throw new Error(`on-this-page check: "${bad}" (${r}) is not one short sentence starting with a verb`);
+    }
+    window.scrollTo(0, 0);
+    const d = document.getElementById("onpage");
+    if (!d?.open || d.dataset.route !== "documents" || d.querySelectorAll("li").length !== 4) throw new Error("on-this-page check: the Documents list is not shown open");
+    if (d.compareDocumentPosition(document.querySelector(".view-lead")) & Node.DOCUMENT_POSITION_FOLLOWING) throw new Error("on-this-page check: the list is not under the lead");
+    d.querySelector("summary").click();
+    await new Promise((r) => setTimeout(r, 100));
+    ctx.go("work"); await new Promise((r) => setTimeout(r, 200));
+    if (!document.getElementById("onpage")?.open) throw new Error("on-this-page check: closing it on one page closed it on another");
+    ctx.go("documents"); await new Promise((r) => setTimeout(r, 200));
+    if (document.getElementById("onpage")?.open !== false) throw new Error("on-this-page check: the closed state was not remembered");
+    document.querySelector("#onpage summary").click();
+    await new Promise((r) => setTimeout(r, 100));
+    if (!document.getElementById("onpage").open) throw new Error("on-this-page check: it did not open again");
+    window.scrollTo(0, 0);
   } },
   { name: "extras-money", show: async () => {
     const { listDocs } = await import("./intake/intake.js"); // wait until the sample is fully read
@@ -659,7 +1058,7 @@ window.__smokeScreens = [
     if (document.getElementById("mx-safe") || document.getElementById("rm-slot") || document.getElementById("ac-slot")) throw new Error("money check: the Taxes page shows other cards");
     if (!/Income tax at your rate \(15%\)/.test(document.getElementById("mx-tax-out").textContent)) throw new Error("money check: the Taxes page does not use the rate typed on the Overview");
     const chips = [...document.querySelectorAll(".subnav a")].map((a) => a.textContent);
-    if (chips.join("|") !== "Overview|Taxes|Reminders|Accountant" || document.querySelector('.subnav a[aria-current="page"]')?.getAttribute("href") !== "#money-taxes") throw new Error(`money check: wrong sub-navigation (${chips.join(", ")})`);
+    if (chips.join("|") !== "Overview|Taxes|Reminders|Accountant|Find an accountant (preview)" || document.querySelector('.subnav a[aria-current="page"]')?.getAttribute("href") !== "#money-taxes") throw new Error(`money check: wrong sub-navigation (${chips.join(", ")})`);
   } },
   { name: "money-reminders", show: async () => {
     ctx.go("money-reminders");
@@ -672,7 +1071,7 @@ window.__smokeScreens = [
     if (!document.querySelector("#view .bk-entry") || !document.getElementById("ac-card") || !document.getElementById("rr-card")) throw new Error("money check: the Accountant page is missing a card");
     if (document.getElementById("mx-safe") || document.getElementById("rm-card")) throw new Error("money check: the Accountant page shows other cards");
     await new Promise((r) => setTimeout(r, 400));
-    if (document.getElementById("jump").hidden || document.getElementById("jump-sel").options.length < 4) throw new Error("money check: no Jump to menu on the Accountant page");
+    if (document.getElementById("jump").hidden || document.getElementById("jump-sel").options.length < 4) throw new Error("money check: no Go to menu on the Accountant page");
   } },
   { name: "reminders", show: async () => {
     let b = document.querySelector('#rm-card [data-write]');
@@ -759,6 +1158,7 @@ window.__smokeScreens = [
   { name: "industry-news", show: async () => {
     ctx.go("news");
     for (let t = 0; t < 30 && !document.getElementById("nw-sec-card"); t++) await new Promise((r) => setTimeout(r, 100));
+    if (document.querySelector(".subnav")) throw new Error("news check: the News area has one page, so no sub-navigation chips");
     for (const v of ["design", "tourism"]) { const b = document.querySelector(`.nw-sectors input[value="${v}"]`); if (!b.checked) b.click(); }
     await new Promise((r) => setTimeout(r, 100));
     if (!document.querySelector('[data-exclude="dezeen"]')) throw new Error("news check: design sources not suggested");
@@ -778,6 +1178,25 @@ window.__smokeScreens = [
     const f = document.getElementById("nw-f-sector"); f.value = "tourism"; f.dispatchEvent(new Event("change", { bubbles: true }));
     if (document.querySelectorAll(".nw-items > li a").length < 1) throw new Error("news check: sector filter shows nothing");
     window.scrollTo(0, 0);
+  } },
+  // Period (default the last 12 months, newest first; kept in settings) and a source list with every source the person has.
+  { name: "industry-news-period", show: async () => {
+    const pick = (id, v) => { const el = document.getElementById(id); el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); };
+    pick("nw-f-sector", "all");
+    const per = document.getElementById("nw-f-period");
+    if (!per || per.value !== "12m" || [...per.options].map((o) => o.value).join() !== "1m,3m,12m,all") throw new Error("news check: no Period select with the last 12 months chosen");
+    const titles = () => [...document.querySelectorAll(".nw-items > li a")].map((a) => a.textContent);
+    if (titles().some((x) => /sample notice, older/.test(x))) throw new Error("news check: an item older than 12 months is shown by default");
+    const dates = [...document.querySelectorAll(".nw-items > li")].length;
+    pick("nw-f-period", "all");
+    if (!titles().some((x) => /sample notice, older/.test(x)) || titles().length <= dates - 1) throw new Error("news check: All does not show older items");
+    if (getSettings().news?.period !== "all") throw new Error("news check: the period is not kept in settings");
+    pick("nw-f-period", "12m");
+    const listed = document.querySelectorAll("#nw-src-card > ul.nw-src > li").length;
+    const opts = [...document.querySelectorAll("#nw-f-source option")].filter((o) => o.value !== "all");
+    if (opts.length !== listed) throw new Error(`news check: the Source filter lists ${opts.length} sources, the Sources card ${listed}`);
+    if (!opts.some((o) => o.disabled && /\(link only\)$/.test(o.textContent)) || opts.filter((o) => !o.disabled).length < 2 || !document.getElementById("nw-link-note")) throw new Error("news check: link-only sources are not marked");
+    document.getElementById("nw-feed-card").scrollIntoView({ block: "start" });
   } },
   { name: "news-chat", show: async () => {
     if (!document.querySelector("[data-chat]")) throw new Error("news chat: no Talk to AI button");
@@ -1101,13 +1520,17 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
     const { cloud } = await import("./cloud-store.js");
     if (await cloud.get("reviewRooms", window.__roomId) || (await cloud.list(`reviewRooms/${window.__roomId}/items`)).length || (await cloud.list(`reviewRooms/${window.__roomId}/notes`)).length) throw new Error("room check: closing did not delete everything");
   } },
-  // Find a verified accountant (preview): sample profiles, filters by code, and the demo booking flow.
+  // Find an accountant (preview): sample profiles, filters by code, and the demo booking flow.
   { name: "marketplace", show: async () => {
     ctx.go("money-accountant");
     for (let i = 0; i < 40 && !document.getElementById("rr-market"); i++) await new Promise((r) => setTimeout(r, 100));
     document.getElementById("rr-market").click();
     for (let i = 0; i < 30 && !document.getElementById("mk-list"); i++) await new Promise((r) => setTimeout(r, 100));
     if (!/Preview — sample profiles, not real accountants/.test(document.body.textContent)) throw new Error("market check: no preview banner");
+    // Under Money now (the last sub-page, after Accountant); the rail shows the Money area.
+    const subs = [...document.querySelectorAll(".subnav a")].map((a) => a.getAttribute("href"));
+    if (document.body.dataset.area !== "money" || subs.at(-1) !== "#marketplace" || subs.at(-2) !== "#money-accountant" || document.querySelector('.subnav a[aria-current="page"]')?.getAttribute("href") !== "#marketplace") throw new Error(`market check: not the last Money sub-page (${subs.join(" ")})`);
+    if (document.querySelector('.rail .tab[aria-current]')?.dataset.area !== "money") throw new Error("market check: the Money tab is not marked as current");
     const lang = document.getElementById("mk-lang"); lang.value = "Portuguese"; lang.dispatchEvent(new Event("input", { bubbles: true }));
     if (document.querySelectorAll("#mk-list .mk-card").length !== 2) throw new Error("market check: the language filter is wrong");
     document.querySelector("#mk-list [data-book]").click();
@@ -1222,6 +1645,39 @@ ${ym}-25,CARD PAYMENT,-20.00,980.00,EUR
     const before = JSON.parse(window.__settingsBefore);
     for (const k of ["profile", "linkDays", "rentMultiple", "aiPrivacy", "rent", "oneTimeDefault", "showDevLink", "rangeStep", "disclosure", "clients", "aiNameCheck", "remindersOn", "money"]) setSetting(k, before[k] ?? null);
     paintProfile(); ctx.go("trust");
+  } },
+  // The one-time passkey nudge (hidden on every other smoke screen): shown with documents and the lock off; "Remind me
+  // later" hides it for 7 days, "Don't show again" for good, "Activate now" opens the trust screen's lock card.
+  { name: "passkey-banner", show: async () => {
+    const { setSetting } = await import("./settings.js");
+    if (document.getElementById("pk-nudge")) throw new Error("nudge check: the banner showed during the other smoke screens");
+    window.__nudgeBefore = getSettings().passkeyNudge ?? null;
+    setSetting("passkeyNudge", null);
+    window.__smokeNudge = true;
+    ctx.go("documents"); show();
+    for (let i = 0; i < 30 && !document.getElementById("pk-nudge"); i++) await new Promise((r) => setTimeout(r, 100));
+    const b = document.getElementById("pk-nudge");
+    if (!b || !/Protect your documents with a passkey/.test(b.textContent) || !document.getElementById("pk-now") || !document.getElementById("pk-later") || !document.getElementById("pk-never")) throw new Error("nudge check: no banner with its three choices");
+    document.getElementById("pk-later").click();
+    if (document.getElementById("pk-nudge") || !getSettings().passkeyNudge?.later) throw new Error("nudge check: Remind me later did not hide it for 7 days");
+    setSetting("passkeyNudge", { later: new Date(Date.now() - 8 * 86400000).toISOString() }); banners();
+    if (!document.getElementById("pk-nudge")) throw new Error("nudge check: it did not come back after 7 days");
+    document.getElementById("pk-never").click();
+    if (document.getElementById("pk-nudge") || !getSettings().passkeyNudge?.never) throw new Error("nudge check: Don't show again did not stick");
+    setSetting("passkeyNudge", null); banners();
+    if (!document.getElementById("pk-nudge")) throw new Error("nudge check: the banner did not come back for the screenshot");
+    window.scrollTo(0, 0);
+  } },
+  { name: "passkey-banner-activate", show: async () => {
+    const { setSetting } = await import("./settings.js");
+    document.getElementById("pk-now").click();
+    for (let i = 0; i < 40 && document.activeElement?.id !== "lk-on"; i++) await new Promise((r) => setTimeout(r, 100));
+    if (location.hash !== "#trust" || document.activeElement?.id !== "lk-on") throw new Error("nudge check: Activate now did not focus the lock card's button");
+    if (document.getElementById("pk-nudge")) throw new Error("nudge check: the banner is still shown after Activate now");
+    if (!document.querySelectorAll("#lk-card .lk-benefits li").length) throw new Error("nudge check: the lock card has no benefits");
+    window.__smokeNudge = false;
+    setSetting("passkeyNudge", window.__nudgeBefore); delete window.__nudgeBefore;
+    banners();
   } },
   // App lock with the test passkey (?mock=1): turn on, check the stored data is sealed, lock, unlock both ways, turn off.
   { name: "lock-setup", show: async () => {
@@ -1370,11 +1826,20 @@ const codeMessagesShown = async (code) => {
   const worded = ["Worded by private AI on this device; the numbers come from the app's code.", "Tips worded by private AI on this device; the steps and points come from the app's code.", "Sentence worded by private AI on this device; the numbers come from the app's code."];
   const text = ["#ms-card", "#ps-card", "#tl-card"].map((q) => document.querySelector(q)?.textContent || "").join(" ");
   if (worded.some((w) => text.includes(t(w)))) throw new Error(`language check (${code}): a code sentence was re-worded by private AI`);
-  for (let i = 0; i < 40 && !document.querySelector("#checks-card .pay .how"); i++) await new Promise((r) => setTimeout(r, 100));
-  const how = document.querySelector("#checks-card .pay .how")?.textContent || "";
-  if (!how || /Deposit in|matches this deposit|Your invoice/.test(how)) throw new Error(`language check (${code}): the payments' evidence lines are not translated (${how.slice(0, 80)})`);
   const tp = document.getElementById("tp-out")?.textContent || "";
   if (/The totals do not add up|same invoice number|Private AI noticed/.test(tp)) throw new Error(`language check (${code}): the editing check's warnings are not translated`);
+};
+// Work → Documents in another language: the cards, and the payments' evidence lines written by the checking code.
+const documentsShown = async (code) => {
+  ctx.go("documents"); show();
+  for (let i = 0; i < 40 && !document.querySelector("#pay-card .pay .how"); i++) await new Promise((r) => setTimeout(r, 100));
+  const how = document.querySelector("#pay-card .pay .how")?.textContent || "";
+  if (!how || /Deposit in|matches this deposit|Your invoice/.test(how)) throw new Error(`language check (${code}): the payments' evidence lines are not translated (${how.slice(0, 80)})`);
+  document.getElementById("docs-more").open = true;
+  const cards = ["#add-card", "#docs-card", "#checks-card", "#pay-card"].map((q) => document.querySelector(q));
+  if (cards.some((c) => !c)) throw new Error(`language check (${code}): a Documents card is missing`);
+  await noEnglishLeft(code, [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), document.getElementById("onpage"), ...cards], "documents");
+  document.getElementById("docs-more").open = false;
 };
 window.__smokeScreens.push(
   { name: "lang-dialog", show: async () => {
@@ -1404,27 +1869,52 @@ window.__smokeScreens.push(
     // languages-4: the documents, checks, month, timeline, strength and editing-check cards (languages-9: with the
     // messages written by the checking code, and the editing check's warnings shown from fictional documents).
     // languages-4b: the passport builder and the cover letter card too.
-    const cards = ["#docs-card", "#checks-card", "#ms-card", "#tl-card", "#ps-card", "#tp-card", "#pp-card", "#cl-card"].map((q) => document.querySelector(q));
+    const cards = ["#pp-docs-line", "#ms-card", "#tl-card", "#ps-card", "#tp-card", "#pp-card", "#cl-card"].map((q) => document.querySelector(q));
     if (cards.some((c) => !c) || document.getElementById("pp-card").hidden) throw new Error("language check: a Passport card is missing");
     await codeMessagesShown("pt");
-    await noEnglishLeft("pt", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), ...own, ...cards], "passport cards");
-    if (!/entradas/.test(document.getElementById("docs-card").textContent)) throw new Error("language check: the statement summary is not in Portuguese");
+    await noEnglishLeft("pt", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), document.getElementById("onpage"), ...own, ...cards], "passport cards");
     if (!/Criar link assinado/.test(document.getElementById("pp-card").textContent) || !/Carta de apresentação/.test(document.getElementById("cl-card").textContent)) throw new Error("language check: the passport builder or cover letter is not in Portuguese");
-    document.getElementById("checks-card").scrollIntoView({ block: "start" });
+    document.getElementById("pp-card").scrollIntoView({ block: "start" });
   } },
   { name: "lang-pt-passport-cards", show: async () => {
     document.getElementById("ps-card").scrollIntoView({ block: "start" });
     await new Promise((r) => setTimeout(r, 200));
   } },
+  { name: "lang-pt-letter-receipt", show: async () => {
+    // The cover letter's privacy receipt in Portuguese: every line on screen is translated (the name fact too); only the
+    // data and the exact request text stay as they are sent. Left open for the screenshot; cancelled by the next screen.
+    const name = document.getElementById("pp-name");
+    if (name && !name.checked) name.click();
+    await new Promise((r) => setTimeout(r, 300));
+    document.getElementById("cl-write").click();
+    for (let i = 0; i < 20 && !document.querySelector("dialog.receipt[open]"); i++) await new Promise((r) => setTimeout(r, 50));
+    const d = document.querySelector("dialog.receipt[open]");
+    if (!d) throw new Error("language check: the cover letter receipt did not open");
+    // Everything but the data and the exact request text (shown as sent, in English).
+    await noEnglishLeft("pt", [...d.querySelectorAll(".rc-head, form > p, .rc-facts, .rc-actions, details > summary")], "cover letter receipt");
+    const shown = [...d.querySelectorAll("h2, p, .rc-facts li, button, summary")].map((x) => x.textContent).join(" ");
+    if (!/Escrever uma carta de apresentação/.test(d.querySelector("h2").textContent)) throw new Error("language check: the receipt title is not in Portuguese");
+    if (/Your name as shown|Write a cover letter/.test(shown)) throw new Error("language check: an English line is left in the receipt");
+    if (!/"purpose": "income cover letter/.test(d.querySelector(".rc-json").textContent)) throw new Error("language check: the receipt data must stay as sent");
+  } },
   // languages-5: the Portfolio, Client confirmations and the main Money card (their own words only: cards mounted from
   // other files, and text found in the pictures or read from documents, are not checked).
   { name: "lang-pt-portfolio", show: async () => {
+    document.getElementById("rc-cancel")?.click(); // the receipt left open by lang-pt-letter-receipt: nothing is sent
     ctx.go("portfolio"); show();
     await new Promise((r) => setTimeout(r, 500));
     const own = [...$("view").querySelectorAll(":scope > .grid > .card:not([hidden]), #pf-gallery-slot > .card, #pf-editor")];
     if (!document.getElementById("pf-drop")) throw new Error("language check: the Portfolio page did not load");
     await noEnglishLeft("pt", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), ...own], "portfolio");
     if (!/Adicionar uma amostra de trabalho/.test($("view").textContent)) throw new Error("language check: the Portfolio is not in Portuguese");
+  } },
+  { name: "lang-pt-documents", show: async () => {
+    await documentsShown("pt");
+    const kind = document.getElementById("docs-kind"); kind.value = "statement"; kind.dispatchEvent(new Event("change", { bubbles: true }));
+    const stText = document.getElementById("docs-card").textContent;
+    kind.value = "all"; kind.dispatchEvent(new Event("change", { bubbles: true }));
+    if (!/entradas/.test(stText) || !/Mais filtros/.test(stText) || !/Os seus documentos/.test(document.getElementById("docs-card").textContent)) throw new Error("language check: Work → Documents is not in Portuguese");
+    document.getElementById("checks-card").scrollIntoView({ block: "start" });
   } },
   { name: "lang-pt-confirmations", show: async () => {
     ctx.go("confirmations"); show();
@@ -1465,7 +1955,7 @@ window.__smokeScreens.push(
     await page("money-taxes", () => document.getElementById("mx-tax-card"), "taxes");
     await page("money-reminders", () => document.getElementById("rm-card") || document.getElementById("rm-off"), "reminders");
     await page("money-accountant", () => document.getElementById("ac-card") && document.getElementById("rr-card"), "accountant");
-    if ([...document.querySelectorAll(".subnav a")].map((a) => a.textContent).join("|") !== "Resumen|Impuestos|Recordatorios|Contable") throw new Error("language check: the Money sub-navigation is not in Spanish");
+    if ([...document.querySelectorAll(".subnav a")].map((a) => a.textContent).join("|") !== "Resumen|Impuestos|Recordatorios|Contable|Encontrar un contable (vista previa)") throw new Error("language check: the Money sub-navigation is not in Spanish");
   } },
   // languages-6: the Work area's own cards (the overview's link card, Clients, Invoices, Projects & time). The cards mounted
   // on the overview from other files, and texts written by the invoice, client and time code, are not checked.
@@ -1475,7 +1965,7 @@ window.__smokeScreens.push(
     await new Promise((r) => setTimeout(r, 400));
     const card = document.getElementById("wk-links");
     if (!card) throw new Error("language check: the Work overview did not load");
-    await noEnglishLeft("pt", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), card], "work overview");
+    await noEnglishLeft("pt", [document.querySelector(".subnav"), document.querySelector(".view-title"), document.querySelector(".view-lead"), document.getElementById("onpage"), card], "work overview");
     if (!/Clientes, faturas e horas/.test(card.textContent)) throw new Error("language check: the Work overview is not in Portuguese");
   } },
   { name: "lang-pt-clients", show: async () => {
@@ -1629,7 +2119,8 @@ window.__smokeScreens.push(
     document.getElementById("jb-card").scrollIntoView({ block: "start" });
   } },
   { name: "lang-es-receipt", show: async () => {
-    // A privacy receipt with fictional data: only its frame is translated; the data and the caller's words stay as sent.
+    // A privacy receipt with fictional data: the frame is translated; the data stays as sent, and a caller's words with no
+    // translation (this test's fictional title) are shown as they are.
     await useLang("es"); repaintAll(); ctx.go("work"); show();
     for (let i = 0; i < 40 && !document.getElementById("jb-card"); i++) await new Promise((r) => setTimeout(r, 100));
     const { cloudWrite } = await import("./cloud/receipt.js");
@@ -1646,7 +2137,7 @@ window.__smokeScreens.push(
     document.getElementById("rc-cancel")?.click();
     const r = await window.__langReceipt; delete window.__langReceipt;
     if (!r?.cancelled) throw new Error("language check: cancelling the privacy receipt did not cancel");
-    await useLang("pt"); repaintAll(); ctx.go("passport"); show();
+    await useLang("pt"); repaintAll(); ctx.go("documents"); show();
     for (let i = 0; i < 30 && !document.getElementById("phone-add"); i++) await new Promise((r) => setTimeout(r, 100));
     document.getElementById("phone-add").click();
     let dlg = null;
@@ -1711,11 +2202,15 @@ window.__smokeScreens.push(
     document.querySelector("dialog.nw-chat[open]")?.close(); // left open by lang-pt-translate for its screenshot
     await useLang("zh"); repaintAll(); ctx.go("passport"); show();
     await new Promise((r) => setTimeout(r, 400));
-    const cards = ["#docs-card", "#checks-card", "#ms-card", "#tl-card", "#ps-card", "#tp-card"].map((q) => document.querySelector(q));
+    const cards = ["#pp-docs-line", "#ms-card", "#tl-card", "#ps-card", "#tp-card"].map((q) => document.querySelector(q));
     await codeMessagesShown("zh");
     await noEnglishLeft("zh", cards, "passport cards");
     document.getElementById("tl-card").scrollIntoView({ block: "start" });
     await new Promise((r) => setTimeout(r, 200));
+  } },
+  { name: "lang-zh-documents", show: async () => {
+    await documentsShown("zh");
+    window.scrollTo(0, 0);
   } },
   { name: "lang-zh-lock", show: async () => {
     await useLang("zh"); repaintAll();
@@ -1731,6 +2226,39 @@ window.__smokeScreens.push(
     delete document.body.dataset.locked; // the lock was never on: only its screen was shown
     await useLang("en"); repaintAll(); ctx.go("passport"); show();
     if ($("lang-code").textContent !== "EN" || document.documentElement.lang !== "en") throw new Error("language check: not back in English");
+  } },
+);
+// Reset demo (last: it reloads the page): from the footer link, a confirmation first; then everything kept in this
+// browser is deleted but the language and the theme, and the page opens the welcome screen as on a first visit.
+window.__smokeScreens.push(
+  { name: "reset-demo", show: async () => {
+    document.querySelectorAll("dialog[open]").forEach((x) => x.close());
+    openLog(false);
+    ctx.go("settings"); show();
+    for (let i = 0; i < 30 && !document.getElementById("st-reset"); i++) await new Promise((r) => setTimeout(r, 100));
+    if (!document.getElementById("st-reset")) throw new Error("reset check: no Reset demo button in Profile & settings");
+    const link = document.getElementById("foot-reset");
+    if (!link || link.textContent !== "Reset demo" || !link.closest(".foot")?.textContent.includes("For developers")) throw new Error("reset check: no Reset demo link in the footer");
+    try { localStorage.setItem("quietproof.theme", "light"); localStorage.setItem("quietproof.lang", "en"); } catch { /* checked below */ }
+    window.__resetBefore = (await (await import("./intake/intake.js")).listDocs()).length;
+    link.click();
+    const d = document.querySelector("dialog.reset-dlg[open]");
+    if (!d || !/keep working until they expire/.test(d.textContent) || !/language and theme stay/.test(d.textContent)) throw new Error("reset check: no confirmation first");
+    if (aiMode === "mock" && !/fake passkey/.test(d.textContent)) throw new Error("reset check: the test-mode note is missing");
+    if (!window.__resetBefore) throw new Error("reset check: no documents before the reset");
+  } },
+  { name: "reset-demo-done", show: async () => {
+    const { setSetting } = await import("./settings.js");
+    setSetting("trustSeen", true);
+    try { localStorage.setItem("quietproof.test-passkey", "{}"); } catch { /* ignore */ }
+    const d = document.querySelector("dialog.reset-dlg[open]");
+    d.querySelector("#rs-yes").click();
+    for (let i = 0; i < 50 && Object.keys(localStorage).some((k) => k.startsWith("quietproof.settings")); i++) await new Promise((r) => setTimeout(r, 20));
+    const left = Object.keys(localStorage).filter((k) => k.startsWith("quietproof")).sort();
+    if (left.some((k) => !["quietproof.lang", "quietproof.theme", "quietproof.mockcloud.v1"].includes(k))) throw new Error(`reset check: left in this browser: ${left.join(", ")}`);
+    if (!left.includes("quietproof.lang") || !left.includes("quietproof.theme")) throw new Error("reset check: the language or the theme was not kept");
+    if (location.hash !== "#trust") throw new Error("reset check: it does not open the welcome screen");
+    // The page reloads right after this screen (the screenshot shows the welcome screen of a first visit).
   } },
 );
 // ?firstrun=1 (smoke only): from a clean start, the one-click sample path on both empty screens.
@@ -1761,4 +2289,6 @@ if (new URLSearchParams(location.search).has("firstrun")) window.__smokeScreens 
     if (!b || b.disabled || document.getElementById("no-docs").hidden) throw new Error("first-run check: the sample button is not ready again");
   } },
 ];
+// The guided demo replaces the smoke screens with its own (tour.js).
+if (TOUR) await import("./tour.js").then((m) => m.startTour({ ctx, show, openLog, repaintAll })).catch((e) => console.error("tour:", e));
 window.__smokeReady = true;

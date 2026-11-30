@@ -58,12 +58,9 @@ export function icon(name, cls = "icon") {
 
 /** Product mark: a shield with a check (our own drawing). */
 export function logo(size = 28) {
-  // Shield with a check (proof) and a small coin with $ (money).
+  // An open "Q" with a small $ inside and a small shield with a lock closing it (our own drawing).
   return `<svg class="logo" width="${size}" height="${size}" viewBox="0 0 32 32" aria-hidden="true" focusable="false">
-    <path d="M16 2.5 26.5 6.6v8.3c0 6.6-4.4 12-10.5 14.6C9.9 26.9 5.5 21.5 5.5 14.9V6.6z" class="il-main"/>
-    <path d="m10.5 15.5 3.2 3.2 6-6.6" fill="none" stroke="var(--on-primary)" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="23.5" cy="22.5" r="5.2" fill="#ffb95c" stroke="var(--surface, #fff)" stroke-width="1.4"/>
-    <path d="M25 20.9c-.3-.6-.9-.9-1.6-.9-.9 0-1.5.4-1.5 1.1 0 1.5 3.2.8 3.2 2.4 0 .7-.7 1.1-1.6 1.1-.8 0-1.4-.4-1.6-1M23.4 19.2v.8M23.4 24.8v.8" fill="none" stroke="#3b2800" stroke-width="1.1" stroke-linecap="round"/>
+    <path d="M21.2 22.8A11 11 0 1 1 25.4 15.4" fill="none" stroke="var(--primary)" stroke-width="2.4" stroke-linecap="round"/><path d="M19.6 19.6 22 22" stroke="var(--primary)" stroke-width="2.4" stroke-linecap="round"/><path transform="translate(14.5 13.5) scale(1.15)" d="M1.6-1.6c-.3-.6-.9-.9-1.6-.9-.9 0-1.5.4-1.5 1.1 0 1.5 3.2.8 3.2 2.4 0 .7-.7 1.1-1.6 1.1-.8 0-1.4-.4-1.6-1M0-3.3v.8M0 2.3v.8" fill="none" stroke="var(--primary)" stroke-width="1" stroke-linecap="round"/><g transform="translate(24.2 24)"><path d="M0-6.2 5-4.4v3.6c0 3.2-2.1 5.8-5 7.1-2.9-1.3-5-3.9-5-7.1v-3.6z" fill="#ffb95c"/><rect x="-1.9" y="-1" width="3.8" height="3.2" rx=".7" fill="#3b2800"/><path d="M-1.1-1v-1.1a1.1 1.1 0 0 1 2.2 0V-1" fill="none" stroke="#3b2800" stroke-width=".8"/></g>
   </svg>`;
 }
 

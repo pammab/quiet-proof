@@ -136,6 +136,7 @@ footer.foot { max-width: 1112px; padding: 8px 32px 104px 16px; color: var(--on-s
 .state-msg > .icon { margin-top: 1px; }
 .state-msg.ok { background: var(--good-container); color: var(--on-good-container); }
 .state-msg.warn { background: var(--tertiary-container); color: var(--on-tertiary-container); }
+.state-msg.info { background: var(--surface-container-high, var(--surface-container)); color: var(--on-surface); }
 .state-msg.warn a, .state-msg.ok a { color: inherit; }
 .state-msg details { margin-top: 6px; }
 .state-msg code { word-break: break-all; font-size: 12px; font-family: var(--mono); }
@@ -229,6 +230,33 @@ table.pay td { padding: 10px 8px 10px 0; border-bottom: 1px solid var(--outline-
 table.pay .num { text-align: right; white-space: nowrap; }
 .legend-levels { margin: 12px 0 0; }
 .legend-levels ul { list-style: none; padding: 0; margin: 8px 0 0; display: grid; gap: 6px; }
+/* Reconciliation: the four levels as a 2 × 2 grid of tiles; each tile is a button that shows its tip (passport/claim-info.js
+   listeners: hover, keyboard focus or tap; Esc closes). */
+.levels.levels-2x2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.lvl-count.lvl-tile { display: block; position: relative; margin: 0; padding: 0; border: 0; background: none; }
+.itip-btn.lvl-btn { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; align-items: center; justify-items: stretch; width: 100%; height: auto; padding: 12px 14px;
+  border: 1px solid var(--outline-variant); border-radius: var(--r-s); background: var(--surface-low); color: var(--on-surface); font: inherit; text-align: left; }
+.itip-btn.lvl-btn:hover, .lvl-tile.open .itip-btn.lvl-btn { background: color-mix(in srgb, var(--primary) 8%, var(--surface-low)); }
+.itip-btn.lvl-btn:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.lvl-btn .lvl { justify-self: start; max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.lvl-btn b { font-size: 24px; font-weight: 400; }
+.lvl-btn .lvl-i { color: var(--primary); font-size: 15px; line-height: 1; }
+.lvl-btn .lvl-bar { display: block; width: 100%; justify-self: stretch; }
+.levels .lvl-pop { left: 0; right: auto; width: 100%; max-width: none; z-index: 6; }
+.levels .lvl-tile:nth-child(even) .lvl-pop { left: auto; right: 0; }
+.lvl-count .lvl-pop b { font-size: inherit; font-weight: 600; }
+/* Phones: the tip opens under the whole grid, full width. */
+@media (max-width: 600px) { .levels.levels-2x2 { position: relative; gap: 8px; } .lvl-count.lvl-tile { position: static; }
+  .levels .lvl-pop, .levels .lvl-tile:nth-child(even) .lvl-pop { left: 0; right: 0; width: auto; }
+  .itip-btn.lvl-btn { grid-template-columns: minmax(0, 1fr) auto; padding: 10px 12px; gap: 6px; } .lvl-btn .lvl { grid-column: 1 / -1; }
+  .lvl-btn b { font-size: 20px; } }
+.tot-sum { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 4px 0; }
+.tot-sum .btn { margin-left: auto; }
+.checks.compact li { padding: 5px 0; font-size: 13px; line-height: 1.45; }
+.checks.compact li .btn { height: 28px; margin-left: 4px; }
+.act-tip { margin-left: 0; vertical-align: baseline; }
+.act-tip:hover .act-pop, .act-tip:focus-within .act-pop { display: block; }
+.act-tip .act-pop { z-index: 30; }
 
 /* ---------- Passport builder ---------- */
 .pp-form { display: flex; flex-wrap: wrap; gap: 14px 20px; margin: 14px 0; align-items: flex-end; font-size: 14px; }
@@ -241,7 +269,13 @@ input:focus, select:focus, textarea:focus { outline: none; border-color: var(--p
 table.pp { width: 100%; border-collapse: collapse; font-size: 14px; margin-top: 8px; }
 table.pp th, table.pp td { text-align: left; padding: 12px 12px 12px 0; border-bottom: 1px solid var(--outline-variant); vertical-align: top; }
 table.pp thead th { font-size: 12px; color: var(--on-surface-variant); font-weight: 500; }
-table.pp tbody th { font-weight: 500; width: 32%; }
+table.pp tbody th { font-weight: 500; width: 38%; }
+/* Each claim: row 1 = claim | share as (no line under it); row 2 = what the viewer sees, across both columns. */
+table.pp tr.pp-claim-row > th, table.pp tr.pp-claim-row > td { border-bottom: 0; padding-bottom: 6px; }
+table.pp td.pp-sees { padding: 8px 12px 14px; background: var(--surface-low); border-radius: 0 0 var(--r-s) var(--r-s); }
+.pp-sees-label { color: var(--on-surface-variant); font-size: 13px; }
+.pp-sees-text b { color: var(--on-surface); }
+.pp-means { display: block; margin-top: 4px; font-size: 13px; color: var(--on-surface-variant); }
 .pp-share { display: flex; gap: 24px; align-items: flex-start; margin-top: 16px; padding: 20px; border-radius: var(--r-m); background: var(--surface-low); border: 1px solid var(--outline-variant); flex-wrap: wrap; }
 .pp-qr { width: 280px; max-width: 100%; flex: none; background: #fff; padding: 12px; border-radius: var(--r-s); }
 .pp-qr svg { width: 100%; height: auto; display: block; }
@@ -346,6 +380,9 @@ input[type=checkbox].switch:focus-visible { outline: 2px solid var(--primary); o
   table.pay td.num { text-align: left; font-weight: 500; }
   table.pay td[data-label="Date"] { font-size: 12px; color: var(--on-surface-variant); }
   table.pp tbody th { width: 100%; }
+  table.pp tr.pp-claim-row { border-bottom: 0; padding-bottom: 4px; }
+  table.pp tr.pp-sees-row { padding: 0 0 12px; }
+  table.pp td.pp-sees { padding: 8px 12px 10px; width: 100%; box-sizing: border-box; }
   .fab { width: 56px; padding: 0; justify-content: center; }
   .fab .fab-label { display: none; }
   .seg { flex-wrap: wrap; border-radius: var(--r-m); }
@@ -368,6 +405,16 @@ dialog.receipt::backdrop { background: var(--scrim); }
 #pf-cs-note { width: 100%; }
 .pf-cs-label { display: block; margin: 8px 0 4px; color: var(--on-surface-variant); }
 .cl-result { margin-top: 12px; }
+#cl-sign, #cl-figs-edit { width: 100%; resize: vertical; line-height: 1.5; }
+/* The figures written by code: a read-only block with its seal line (cover-letter.js). */
+.cl-figs-box { margin: 10px 0; padding: 12px 16px; border-radius: var(--r-s); background: var(--surface-low); border: 1px solid var(--outline-variant); }
+.cl-figs-box.edited { background: var(--tertiary-container); color: var(--on-tertiary-container); border-color: transparent; }
+.cl-seal-status { display: flex; gap: 8px; align-items: center; margin: 0 0 8px; font-size: 13px; font-weight: 500; color: var(--primary); }
+.cl-figs-box.edited .cl-seal-status { color: inherit; }
+.cl-seal-status .icon { width: 18px; height: 18px; flex: none; }
+.cl-figs { margin: 0; font: inherit; font-size: 14px; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.cl-seal-line { display: block; margin-top: 6px; font-size: 12px; color: var(--on-surface-variant); }
+.cl-figs-box .btn-row { margin-top: 8px; }
 
 /* ---------- Developer panel ---------- */
 .dev-top { display: flex; gap: 24px; align-items: center; flex-wrap: wrap; margin: 8px 0 12px; }
@@ -578,7 +625,7 @@ a.btn[aria-disabled="true"] { opacity: .38; pointer-events: none; }
 @media (max-width: 700px) { .pp-fx-table thead { display: none; } .pp-fx-table tr { display: block; padding: 8px 0; border-bottom: 1px solid var(--outline-variant); } .pp-fx-table th, .pp-fx-table td { display: block; border: 0; padding: 3px 0; } .pp-fx-table td[data-label]::before { content: attr(data-label) ": "; display: block; font-size: 13px; font-weight: 500; color: var(--on-surface-variant); } }
 
 /* App lock */
-body[data-locked] .rail, body[data-locked] .fab, body[data-locked] #trust-btn, body[data-locked] #log-btn, body[data-locked] #ai-pill, body[data-locked] .bottom-nav, body[data-locked] #profile, body[data-locked] .foot-dev { display: none !important; }
+body[data-locked] .rail, body[data-locked] .fab, body[data-locked] #trust-btn, body[data-locked] #log-btn, body[data-locked] #ai-pill, body[data-locked] .bottom-nav, body[data-locked] #profile, body[data-locked] .foot-dev, body[data-locked] .foot-reset { display: none !important; }
 .lk-screen { max-width: 480px; margin: 32px auto; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .lk-screen .lk-more { align-self: stretch; text-align: left; }
 .lk-rec-form { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
@@ -785,7 +832,7 @@ dialog.lang-dlg h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 1
 @media (max-width: 600px) { .appbar-actions { gap: 0; } }
 .st-lang { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin: 12px 0 4px; }
 
-/* ---------- "Jump to" menu (long pages) ---------- */
+/* ---------- "Go to" menu (long pages) ---------- */
 .jump { margin: -8px 0 16px; }
 .jump-field { display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; max-width: 100%; color: var(--on-surface-variant); font-size: 14px; font-weight: 500; }
 .jump select { min-width: 240px; max-width: 100%; height: 40px; padding: 0 12px; color: var(--on-surface); font-weight: 400; cursor: pointer; }
@@ -872,3 +919,87 @@ dialog.lang-dlg h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 1
   .wl-ic { grid-row: span 2; margin: 0; }
   .wl-go { display: none; }
 }
+
+/* ---------- "On this page" (under each page's lead) ---------- */
+.onpage { margin: -8px 0 16px; max-width: 680px; font-size: 13px; line-height: 20px; color: var(--on-surface-variant); }
+.onpage > summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 500; letter-spacing: .4px; text-transform: none; color: var(--on-surface-variant); padding: 2px 10px 2px 8px; border-radius: var(--r-full); list-style: none; }
+.onpage > summary::-webkit-details-marker { display: none; }
+.onpage > summary::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .15s var(--ease); }
+.onpage[open] > summary::before { transform: rotate(45deg); }
+.onpage > summary:hover { background: color-mix(in srgb, var(--on-surface) 6%, transparent); }
+.onpage > summary:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.onpage ul { margin: 4px 0 0; padding: 0 0 0 22px; display: grid; gap: 2px; }
+.onpage li::marker { color: var(--outline); }
+
+/* ---------- Compact notices (skipped files and the like) ---------- */
+.notice { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; padding: 6px 4px 6px 12px; border-radius: var(--r-xs); background: var(--surface-low); border: 1px solid var(--outline-variant); font-size: 13px; line-height: 20px; color: var(--on-surface); }
+.notice-ic { display: inline-flex; padding-top: 2px; color: var(--on-surface-variant); }
+.notice.warn .notice-ic { color: var(--tertiary); }
+.notice-ic .icon { width: 16px; height: 16px; }
+.notice-body { flex: 1; min-width: 0; padding-top: 1px; }
+.notice-more { display: inline; margin-left: 6px; }
+.notice-more > summary { display: inline; cursor: pointer; color: var(--primary); font-weight: 500; }
+.notice-more[open] { display: block; margin: 2px 0 0; }
+.notice-more ul { margin: 4px 0 2px; padding-left: 18px; max-height: 160px; overflow: auto; color: var(--on-surface-variant); }
+.notice-more b { font-weight: 500; overflow-wrap: anywhere; color: var(--on-surface); }
+.notice-x { width: 28px; height: 28px; flex: none; }
+.notice-x .icon { width: 16px; height: 16px; }
+
+/* ---------- Search and filters (documents, payments) ---------- */
+.flt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 4px; }
+.flt-q { flex: 1 1 260px; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 14px; border-radius: var(--r-full); background: var(--surface-container); color: var(--on-surface-variant); }
+.flt-q:focus-within { outline: 2px solid var(--primary); outline-offset: 0; }
+.flt-q .icon { width: 18px; height: 18px; flex: none; }
+.flt-q input { flex: 1; min-width: 0; border: 0; background: transparent; color: var(--on-surface); font: inherit; font-size: 14px; outline: none; height: 100%; padding: 0; }
+.flt-sel select { height: 40px; border-radius: var(--r-full); border: 1px solid var(--outline-variant); background: var(--card); color: var(--on-surface); padding: 0 12px; font: inherit; font-size: 13px; }
+.flt-more { flex-basis: 100%; font-size: 13px; }
+.flt-more > summary { cursor: pointer; color: var(--primary); font-weight: 500; display: inline-block; padding: 2px 0; }
+.flt-range { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
+.flt-range label { display: flex; flex-direction: column; gap: 2px; font-size: 12px; color: var(--on-surface-variant); }
+.flt-range input { height: 36px; border-radius: var(--r-xs); border: 1px solid var(--outline-variant); background: var(--card); color: var(--on-surface); padding: 0 10px; font: inherit; font-size: 13px; width: 150px; }
+.flt-count { margin: 4px 0 0; min-height: 0; }
+.flt-count:empty { display: none; }
+.flt-toggle { margin-top: 8px; }
+.docs-nolimit { margin: -4px 0 0; }
+.docs-none { padding: 14px 0; }
+@media (max-width: 600px) { .flt-sel { flex: 1 1 40%; } .flt-sel select { width: 100%; } .flt-range input { width: 132px; } }
+
+/* ---------- Passport: where the documents are ---------- */
+.pp-docs-line { grid-column: 1 / -1; display: flex; align-items: center; gap: 8px; margin: 0; color: var(--on-surface-variant); }
+.pp-docs-line .icon { width: 18px; height: 18px; }
+
+/* ---------- Passkey: benefits and the one-time nudge ---------- */
+.lk-benefits { list-style: none; margin: 8px 0 12px; padding: 0; display: grid; gap: 4px; font-size: 14px; }
+.lk-benefits li { display: flex; gap: 8px; align-items: flex-start; }
+.lk-benefits .icon { width: 18px; height: 18px; color: var(--primary); flex: none; margin-top: 1px; }
+.banner.nudge { background: var(--surface-container); color: var(--on-surface); border: 1px solid var(--outline-variant); align-items: flex-start; }
+.banner.nudge > .icon { color: var(--primary); }
+.nudge-body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.nudge-body b { font-weight: 500; }
+.nudge-body .small { color: var(--on-surface-variant); }
+.nudge-body .btn-row { margin-top: 8px; align-items: center; }
+.link-btn { background: none; border: 0; padding: 4px 6px; color: var(--on-surface-variant); text-decoration: underline; cursor: pointer; font: inherit; font-size: 13px; }
+.link-btn:hover { color: var(--on-surface); }
+
+/* ---------- Reset demo ---------- */
+dialog.reset-dlg { width: min(460px, calc(100% - 32px)); border: 0; border-radius: var(--r-l); padding: 24px; background: var(--surface-high); color: var(--on-surface); box-shadow: var(--shadow-2); }
+dialog.reset-dlg::backdrop { background: var(--scrim); }
+dialog.reset-dlg h2 { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; font-size: 22px; line-height: 28px; font-weight: 400; }
+dialog.reset-dlg p { margin: 0 0 10px; font-size: 14px; line-height: 20px; }
+dialog.reset-dlg .btn-row { justify-content: flex-end; }
+.btn.danger-fill { background: var(--error); border-color: var(--error); color: var(--on-error, #fff); }
+.btn.danger-fill:hover { background: color-mix(in srgb, var(--on-error, #fff) 8%, var(--error)); }
+#rs-status:empty { display: none; }
+.checks-ok { margin: 8px 0 0; }
+.checks-ok > summary { cursor: pointer; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; color: var(--on-surface); padding: 6px 0; }
+.checks-ok[open] > summary { margin-bottom: 4px; }
+
+/* A line whose direction code corrected (payments row and its document). */
+.chip-repaired { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: var(--r-full); background: var(--tertiary-container, #ffdcbe); color: var(--on-tertiary-container, #2c1600); font-size: 12px; font-weight: 500; white-space: nowrap; vertical-align: 1px; }
+/* Touch and small screens have no hover: the "Count as income" tip's gist is shown under the button. */
+.act-hint { display: none; }
+@media (hover: none), (max-width: 600px) { .act-hint { display: block; margin-top: 2px; } }
+/* The builder's top statement: self-reported items are never in the passport. */
+.pp-strict-box { display: flex; gap: 12px; align-items: flex-start; margin: 8px 0 12px; padding: 14px 16px; border-radius: var(--r-m); background: var(--primary-container); color: var(--on-primary-container); }
+.pp-strict-box > div { display: flex; flex-direction: column; gap: 4px; }
+.pp-strict-box .icon { flex: none; margin-top: 2px; }

@@ -12,6 +12,10 @@
 //   &mockfail=<task>     the first answer for <task> is invalid JSON (tests the retry)
 //   &mockfail=<task>:all every answer for <task> is invalid (tests yellow/red)
 //   &mockfail=<task>:device  writeApproved fails on device (tests the cloud fallback with the approved data)
+//   &mockfail=direction  every statement answer has its first money-in line read as money out (tests the repair by code:
+//                        the lines no longer add up to the balances, the hint retry gives the same answer, one flip fits)
+//   &mockfail=direction:retry  only the first statement answer is wrong (the retry with the hint fixes it)
+//   &mockfail=balances   statement answers have no opening or closing balance and no period (tests "could not be checked")
 
 import { buildCloudPrompt } from "./cloud/payloads.js";
 import { DEMO } from "./data/demo/truth.js";
@@ -58,6 +62,18 @@ const RECEIPTS = [
 ];
 const pick = (list, key) => list[hash(key) % list.length];
 
+// The wrong statement answers seen with a real model (?mockfail=direction / balances; see the top of this file).
+function statementVariant(st) {
+  const dir = settings.fail.direction, bal = settings.fail.balances;
+  let out = st;
+  if (dir && (dir !== "retry" || !failedOnce.has("direction"))) {
+    failedOnce.add("direction");
+    const i = st.lines.findIndex((l) => l.direction === "credit");
+    out = { ...out, lines: st.lines.map((l, j) => (j === i ? { ...l, direction: "debit" } : l)) };
+  }
+  if (bal) out = { ...out, openingBalance: null, closingBalance: null, period: { from: null, to: null } };
+  return out;
+}
 const fileNameOf = (prompt) => ((prompt.match(/FILE NAME:\s*(.+)/) || [])[1] || "").toLowerCase();
 
 const FIXTURES = {
@@ -80,7 +96,7 @@ const FIXTURES = {
   // An invoice number in the file name selects that fixture (e.g. "invoice-INV-1043.png").
   invoice: ({ prompt, key }) => DEMO.invoices.find((i) => fileNameOf(prompt).includes(`invoice-${i.number.toLowerCase()}.`)) || INVOICES.find((i) => fileNameOf(prompt).includes(i.number.toLowerCase())) || pick(INVOICES, key),
   receipt: ({ prompt, key }) => RECEIPTS.find((r) => fileNameOf(prompt).includes(r.merchant.toLowerCase().split(" ")[0])) || pick(RECEIPTS, key),
-  statement: ({ prompt }) => DEMO.statements[Object.keys(DEMO.statements).find((f) => fileNameOf(prompt).includes(f))] || ({
+  statement: ({ prompt }) => statementVariant(DEMO.statements[Object.keys(DEMO.statements).find((f) => fileNameOf(prompt).includes(f))] || ({
     kind: "statement", bank: "Sample Community Bank", period: { from: "2026-01-01", to: "2026-01-31" }, currency: "USD",
     openingBalance: 1200, closingBalance: 3100,
     lines: [
@@ -88,7 +104,7 @@ const FIXTURES = {
       { date: "2026-01-15", description: "RENT PAYMENT", amount: 1500, direction: "debit" },
       { date: "2026-01-28", description: "NORTHWIND LTD WIRE", amount: 1000, direction: "credit" },
     ],
-  }),
+  })),
   // Payer-name equivalence: "is this bank line from this client?"
   "payer-match": ({ prompt }) => {
     const a = (prompt.match(/BANK_LINE:\s*(.+)/) || [])[1] || "";
