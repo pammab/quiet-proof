@@ -86,14 +86,18 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 export function th(key, vars) { return fill(esc(dict[key] || key).replace(/\*\*(.+?)\*\*/g, "<b>$1</b>").replace(/__(.+?)__/g, "<i>$1</i>"), vars, esc); }
 /** A plain number in the current language (3.2 → "3,2" in Portuguese). */
 export const num = (n, max = 6) => new Intl.NumberFormat(locale(), { maximumFractionDigits: max }).format(n);
-/** "January 2026" in the current language. */
-export function monthName(ym, month = "long") {
+/**
+ * "January 2026" in the current language. { capital: true } starts with a capital letter in every language that has
+ * them ("Maio de 2026", "Mayo de 2026"; English is unchanged, Chinese has no case).
+ */
+export function monthName(ym, month = "long", { capital = false } = {}) {
   const [y, m] = String(ym).split("-").map(Number);
   if (!(y > 1900 && m >= 1 && m <= 12)) return String(ym);
   const d = new Date(Date.UTC(y, m - 1, 15));
+  const cap = (s) => (capital ? s.charAt(0).toLocaleUpperCase(locale()) + s.slice(1) : s);
   // Short months: some locales give "01/2026" for {month: "short", year}; build "jan. 2026" instead (Chinese keeps 2026年1月).
-  if (month === "short" && lang !== "zh") return `${new Intl.DateTimeFormat(locale(), { month: "short", timeZone: "UTC" }).format(d)} ${y}`;
-  return d.toLocaleDateString(locale(), { month, year: "numeric", timeZone: "UTC" });
+  if (month === "short" && lang !== "zh") return cap(`${new Intl.DateTimeFormat(locale(), { month: "short", timeZone: "UTC" }).format(d)} ${y}`);
+  return cap(d.toLocaleDateString(locale(), { month, year: "numeric", timeZone: "UTC" }));
 }
 /** Which of the app's own screens are translated so far (said plainly wherever the app's language is chosen). */
 export const appCoverage = () => t("Translated: the whole app except the developer panel. Still in English: what you paste or type, what AI writes back, messages written by the invoice, client and time code, technical details about reading a document, news items, privacy-log lines, and what is sent to other people or to AI. AI answers and news items can be translated on this device when the browser supports it.");

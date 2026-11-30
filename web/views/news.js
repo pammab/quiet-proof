@@ -2,7 +2,7 @@
 // same list, or added by you), and read a feed with a sector label on every item. Only public news APIs that a browser can
 // read are fetched, after the user agrees once to what is sent (search words only); every other source is a link.
 import { esc, icon, badge, deviceBadge, snackbar } from "../ui.js";
-import { SECTORS, suggestSources, customSource, feedRequests, plannedRequests, needsConsent, relabel, HOSTS, readFeed, mergeItems, labelPrompt, validateLabels, addAILabels, filterItems, isStale, UPDATES } from "../news/news.js";
+import { SECTORS, suggestSources, customSource, feedRequests, plannedRequests, needsConsent, relabel, HOSTS, readFeed, mergeItems, labelPrompt, validateLabels, addAILabels, filterItems, isStale, UPDATES, PERIODS, DEFAULT_PERIOD } from "../news/news.js";
 import { SAMPLE } from "../news/sample.js";
 import { openChat } from "./news-chat.js";
 import { getSettings, setSetting } from "../settings.js";
@@ -11,7 +11,7 @@ import { t as tr, th, locale } from "../i18n/i18n.js";
 import { xlText, xlBar } from "../i18n/translate-ui.js";
 
 const CACHE = "quietproof.news.cache.v1";
-const DEFAULTS = { sectors: [], excluded: [], own: [], aiPicks: [], aiOthers: [], updates: "off", agreed: null }; // agreed: { hosts, words }
+const DEFAULTS = { sectors: [], excluded: [], own: [], aiPicks: [], aiOthers: [], updates: "off", agreed: null, period: DEFAULT_PERIOD }; // agreed: { hosts, words }
 const conf = () => ({ ...DEFAULTS, ...(getSettings().news || {}) });
 const save = (patch) => setSetting("news", { ...conf(), ...patch });
 const readCache = () => { try { return JSON.parse(localStorage.getItem(CACHE) || "null"); } catch { return null; } };
@@ -32,6 +32,7 @@ const SECTOR_NAMES = () => ({
   retail: tr("Retail & e-commerce"), gig: tr("Gig & delivery"), creative: tr("Creative arts"), nonprofit: tr("Non-profit"), other: tr("Other"),
 });
 const sectorName = (k) => SECTOR_NAMES()[k] || SECTORS[k] || k;
+const PERIOD_NAMES = () => ({ "1m": tr("Last month"), "3m": tr("Last 3 months"), "12m": tr("Last 12 months"), all: tr("All") });
 const UPDATE_NAMES = () => ({ off: tr("When I open this tab (at most every 3 hours)"), daily: tr("At most once a day, when I open this tab"), weekly: tr("At most once a week, when I open this tab") });
 export const title = "Industry news";
 export const lead = "News for the work you do, not only finance. Pick your sectors and sources; every item says which sector it is about.";
@@ -84,7 +85,10 @@ export async function render(root, ctx) {
     const list = chosenSources(), readable = list.filter((s) => feedRequests(s, c.sectors).length);
     if (filter.source !== "all" && !readable.some((s) => s.id === filter.source)) filter.source = "all";
     const plan = plannedRequests(readable, c.sectors), ask = needsConsent(plan, c.agreed);
-    const shown = filterItems(items.filter((it) => list.some((s) => s.id === it.sourceId)), filter);
+    const period = c.period in PERIODS ? c.period : DEFAULT_PERIOD;
+    const shown = filterItems(items.filter((it) => list.some((s) => s.id === it.sourceId)), { ...filter, period });
+    // Every source the person has: those with a live feed can be picked; the others only open their site (list above).
+    const linkOnly = list.filter((s) => !readable.some((r) => r.id === s.id));
     const cache = readCache();
     const consent = ask ? `<div class="pp-fx-ask" role="group" aria-labelledby="nw-ask-h"><p id="nw-ask-h"><b>${c.agreed ? th("Your sectors or sources changed. Get news with these searches?") : th("Get news from public news services?")}</b></p>
       <p class="small">${th("Your browser will send only these search words:")}</p>
@@ -99,11 +103,14 @@ export async function render(root, ctx) {
       ${note ? `<p class="small" role="status">${note}</p>` : ""}
       ${consent}
       ${items.length ? `<div class="nw-filters"><label class="small">${th("Sector")} <select id="nw-f-sector"><option value="all">${th("All my sectors")}</option>${c.sectors.map((k) => `<option value="${k}" ${filter.sector === k ? "selected" : ""}>${esc(sectorName(k))}</option>`).join("")}</select></label>
-        <label class="small">${th("News source")} <select id="nw-f-source"><option value="all">${th("All sources")}</option>${readable.map((s) => `<option value="${esc(s.id)}" ${filter.source === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}</select></label></div>
+        <label class="small">${th("News source")} <select id="nw-f-source"><option value="all">${th("All sources")}</option>${readable.map((s) => `<option value="${esc(s.id)}" ${filter.source === s.id ? "selected" : ""}>${esc(s.name)}</option>`).join("")}
+          ${linkOnly.length ? `<optgroup label="${esc(tr("No live feed: open them from Sources above"))}">${linkOnly.map((s) => `<option value="${esc(s.id)}" disabled>${esc(tr("{name} (link only)", { name: s.name }))}</option>`).join("")}</optgroup>` : ""}</select></label>
+        <label class="small">${th("Period")} <select id="nw-f-period">${Object.keys(PERIODS).map((k) => `<option value="${k}" ${period === k ? "selected" : ""}>${esc(PERIOD_NAMES()[k])}</option>`).join("")}</select></label></div>
+      ${linkOnly.length ? `<p class="small muted" id="nw-link-note">${linkOnly.length === 1 ? th("1 source has no live feed, so it is listed as “(link only)”: open it from Sources above.") : th("{n} sources have no live feed, so they are listed as “(link only)”: open them from Sources above.", { n: linkOnly.length })}</p>` : ""}
       <ul class="nw-items">${shown.map((it, i) => `<li data-xl><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${xlText(it.title, "span", "", `nw-title-${i}`)}<span class="sr-only"> ${th("(opens in a new tab)")}</span></a>
         <div class="small muted">${esc(it.source)}${it.via && it.via !== it.source ? ` · ${esc(it.via)}` : ""} · ${esc(day(it.date))}</div>
         <div class="nw-tags">${it.sectors.map((k) => `<span class="nw-tag">${esc(sectorName(k))}</span>`).join("")}${it.aiSectors.map((k) => `<span class="nw-tag ai" title="${esc(tr("Label from private AI on this device"))}">${esc(sectorName(k))} · AI</span>`).join("")}${!it.sectors.length && !it.aiSectors.length ? `<span class="nw-tag none">${th("No sector matched")}</span>` : ""}</div>
-        <button class="btn ghost small-btn nw-talk" type="button" data-chat="${esc(it.id)}" aria-label="${esc(tr("Talk to AI about: {title}", { title: it.title }))}">${icon("chip")}${th("Talk to AI")}</button>${xlBar({ describedBy: `nw-title-${i}` })}</li>`).join("") || `<li class="small">${th("No items for this filter.")}</li>`}</ul>
+        <button class="btn ghost small-btn nw-talk" type="button" data-chat="${esc(it.id)}" aria-label="${esc(tr("Talk to AI about: {title}", { title: it.title }))}">${icon("chip")}${th("Talk to AI")}</button>${xlBar({ describedBy: `nw-title-${i}` })}</li>`).join("") || `<li class="small">${period !== "all" && filterItems(items.filter((it) => list.some((s) => s.id === it.sourceId)), { ...filter, period: "all" }).length ? th("No items for this filter in this period. Choose “All” under Period to see older items.") : th("No items for this filter.")}</li>`}</ul>
       <p class="small muted">${items.some((i) => i.aiSectors.length) ? th("Sector labels: words in the headline matched by the app, and labels marked “AI” from private AI on this device. Headlines are the publishers' own; Quiet Proof does not check them.") : th("Sector labels: words in the headline matched by the app. Headlines are the publishers' own; Quiet Proof does not check them.")}</p>` : c.agreed ? `<p class="small">${th("No news yet.")} ${navigator.onLine ? (ask ? "" : th("Press Refresh.")) : th("You are offline: news shows here once you are back online.")}</p>` : ""}</div>`;
   }
   const paintAll = () => { paintSectors(); paintSources(); paintFeed(); };
@@ -160,6 +167,7 @@ export async function render(root, ctx) {
     if (e.target.id === "nw-upd") save({ updates: e.target.value });
     if (e.target.id === "nw-f-sector") { filter.sector = e.target.value; paintFeed(); $("#nw-f-sector")?.focus(); }
     if (e.target.id === "nw-f-source") { filter.source = e.target.value; paintFeed(); $("#nw-f-source")?.focus(); }
+    if (e.target.id === "nw-f-period") { save({ period: e.target.value in PERIODS ? e.target.value : DEFAULT_PERIOD }); paintFeed(); $("#nw-f-period")?.focus(); }
   });
   root.addEventListener("click", async (e) => {
     const t = e.target;

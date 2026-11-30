@@ -109,3 +109,29 @@ console.log("invoice checks passed");
   assert.equal(invoiceState({ ...doc, made: shortMade }, { matchedIds: new Set([doc.id]) }).text, "Paid: a deposit in your statements matches it; $0.65 still due");
   console.log("deposit receipt checks passed");
 }
+
+// ---------- a plain text PDF (the passport viewer's "Save as PDF" on phones) ----------
+{
+  const { textPdf } = await import("./invoices.js");
+  const blocks = [{ text: "Income passport", size: 18, bold: true }, { text: "Não foi alterado desde que foi assinado (café, año) €3,200" },
+    ...Array.from({ length: 80 }, (_, i) => ({ text: `Line ${i + 1}: ${"word ".repeat(30)}` }))];
+  const pdf = textPdf("Income passport", blocks, { footer: "Quiet Proof" });
+  const raw = Buffer.from(pdf.bytes).toString("latin1");
+  assert.ok(raw.startsWith("%PDF-1.4") && raw.trimEnd().endsWith("%%EOF"));
+  assert.equal(pdf.replaced, false);
+  assert.ok(pdf.pages > 1, "long text adds pages");
+  assert.ok(raw.includes("(Não foi alterado desde que foi assinado \\(café, año\\) EUR 3,200) Tj"), "Latin-1 text kept, euro written out");
+  assert.ok(raw.includes(`(Quiet Proof   1 / ${pdf.pages}) Tj`));
+  assert.equal(textPdf("x", [{ text: "签名后未被更改" }]).replaced, true, "non-Latin text is reported");
+  // the xref offsets point at the objects
+  const xref = Number(raw.match(/startxref\n(\d+)/)[1]);
+  assert.ok(raw.slice(xref).startsWith("xref"));
+  // when pdftotext is installed: the text reads back
+  const { spawnSync } = await import("node:child_process");
+  const r = spawnSync("pdftotext", ["-", "-"], { input: Buffer.from(pdf.bytes) });
+  if (r.status === 0) {
+    const t = r.stdout.toString("utf8");
+    assert.ok(t.includes("Não foi alterado desde que foi assinado (café, año) EUR 3,200") && t.includes("Line 80:"), "pdftotext reads the text back");
+  }
+  console.log("text PDF checks passed");
+}

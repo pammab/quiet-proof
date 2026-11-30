@@ -14,7 +14,9 @@ function open() {
     try {
       const req = indexedDB.open(DB, VERSION);
       req.onupgradeneeded = () => req.result.createObjectStore(STORE, { keyPath: "id" });
-      req.onsuccess = () => resolve(req.result);
+      // Another tab (or "Reset demo") deleting or upgrading the database: close at once so it is not blocked; the next
+      // call opens it again.
+      req.onsuccess = () => { const db = req.result; db.onversionchange = () => { db.close(); dbp = null; }; resolve(db); };
       req.onerror = () => resolve(null);
     } catch { resolve(null); }
   });

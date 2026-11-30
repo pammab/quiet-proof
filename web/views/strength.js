@@ -39,7 +39,8 @@ export function mount(root, ctx) {
     const en = currentLang() === "en"; // AI wording of the tips is for English only
     root.innerHTML = `<div class="card wide ps" id="ps-card">
       <h2>${icon("checkCircle")} ${th("Proof strength")} ${badge("ON_DEVICE")}</h2>
-      <p class="small muted">${th("Scored on the last 6 completed months, {from} – {to}, whatever period you choose for the passport below.", { from: langMonth(s.window[0], "short"), to: langMonth(s.window[1], "short") })}</p>
+      <p class="small muted">${th("Scored on the last 6 completed months, {from} – {to}, whatever period you choose for the passport below.", { from: langMonth(s.window[0], "short"), to: langMonth(s.window[1], "short") })}
+        ${th("Your passport counts only the strong items; this score is computed on everything you added.")}</p>
       <div class="ps-top">
         <div class="ps-ringbox">${ring(s.total, s.band)}<p class="ps-band"><b>${esc(({ Strong: t("Strong"), Good: t("Good"), Building: t("Building") })[s.band] || s.band)}</b><span class="small muted">${th("{n} of 100", { n: s.total })}</span></p></div>
         <div class="ps-next">

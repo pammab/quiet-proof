@@ -1,7 +1,8 @@
 // Checks for document intake: CSV parsing, field validation, traffic lights, reading with the mock AI layer.
 import assert from "node:assert";
 import { parseAmount, parseDate, parseRows, parseStatementCSV } from "./csv.js";
-import { check, light, isISODate, PROMPTS } from "./schemas.js";
+import { check, light, isISODate, PROMPTS, balanceCheck, repairDirection, statementPeriod } from "./schemas.js";
+import { DEMO } from "../data/demo/truth.js";
 import { readPages } from "./reader.js";
 import * as M from "../ai-mock.js";
 
@@ -158,5 +159,66 @@ await M.prepareDeviceModel();
 res = await readPages({ ai: M, fileName: "receipt-paper.png", pages: page });
 assert.strictEqual(res.light, "red", "invalid answers twice → red");
 assert.ok(M.callLog().every((c) => c.source === "ON_DEVICE" && c.sentToCloud === null), "documents never leave the device");
+
+// ---------- statement balances: the check, the one-flip repair and the period (code only) ----------
+const oct = DEMO.statements["statement-2026-10.png"];
+assert.strictEqual(balanceCheck(oct).status, "ok", "the October sample adds up");
+const flipped = { ...oct, lines: oct.lines.map((l) => (/BLOOM/.test(l.description) ? { ...l, direction: "debit" } : l)) };
+assert.deepStrictEqual(balanceCheck(flipped), { status: "mismatch", diff: 480000 });
+let fix = repairDirection(flipped);
+assert.ok(fix && fix.line === "BLOOM STUDIO LLC ACH 4471" && fix.index === 2, "exactly one flip makes it add up");
+assert.strictEqual(fix.data.lines[2].direction, "credit");
+assert.strictEqual(fix.data.lines[2].repaired, true, "the flipped line is marked");
+assert.ok(fix.data.lines.filter((l) => l.repaired).length === 1);
+assert.strictEqual(balanceCheck(fix.data).status, "ok");
+assert.strictEqual(flipped.lines[2].direction, "debit", "the input is not changed");
+assert.strictEqual(repairDirection(oct), null, "nothing to repair when it adds up");
+// Two lines that would both fit: not repaired (code does not pick one).
+const twin = { openingBalance: 100, closingBalance: 300, lines: [{ date: "2026-01-02", description: "A", amount: 100, direction: "debit" }, { date: "2026-01-03", description: "B", amount: 100, direction: "debit" }, { date: "2026-01-04", description: "C", amount: 200, direction: "credit" }] };
+assert.strictEqual(balanceCheck(twin).status, "mismatch");
+assert.strictEqual(repairDirection(twin), null, "two possible flips: no repair");
+// No flip fits (an amount misread): no repair.
+assert.strictEqual(repairDirection({ ...oct, closingBalance: 10000 }), null);
+// Within 1 cent counts as adding up.
+assert.strictEqual(balanceCheck({ ...oct, closingBalance: 10211.86 }).status, "ok");
+assert.strictEqual(balanceCheck({ ...oct, closingBalance: null }).status, "missing");
+// The period: the header wins when it fits the lines; otherwise the line dates (never wider than what was read).
+assert.deepStrictEqual(statementPeriod({ from: "2026-10-01", to: "2026-10-31" }, oct.lines), { period: { from: "2026-10-01", to: "2026-10-31" }, headerIgnored: false });
+assert.deepStrictEqual(statementPeriod({ from: null, to: null }, oct.lines).period, { from: "2026-10-01", to: "2026-10-23" });
+assert.deepStrictEqual(statementPeriod({ from: "2026-10-01", to: "2026-10-20" }, oct.lines), { period: { from: "2026-10-01", to: "2026-10-23" }, headerIgnored: true }, "an end before the last line is not used");
+assert.deepStrictEqual(statementPeriod({ from: "2026-10-01", to: "2027-10-31" }, oct.lines).period.to, "2026-10-23", "a far-away end is not used");
+assert.ok(PROMPTS.statement("s.png").includes("HEADER") && PROMPTS.statement("s.png").includes("Money in"), "the prompt asks for the header and the columns");
+
+// Reading the October picture with the mock: one line read the wrong way (as Gemini Nano did).
+const octPage = [{ mimeType: "image/png", data: "OCT" }];
+M._configureMock({ delay: 0, fail: {} });
+await M.prepareDeviceModel();
+res = await readPages({ ai: M, fileName: "statement-2026-10.png", pages: octPage, today: "2026-11-29" });
+assert.deepStrictEqual([res.light, res.data.period.to, res.warnings], ["green", "2026-10-31", []], "the sample reads green with the header's period");
+M._configureMock({ delay: 0, fail: { direction: "all" } });
+await M.prepareDeviceModel();
+res = await readPages({ ai: M, fileName: "statement-2026-10.png", pages: octPage, today: "2026-11-29" });
+assert.strictEqual(res.light, "yellow", "a statement repaired by code is yellow (check this)");
+assert.deepStrictEqual(res.warnings, ["The direction of “BLOOM STUDIO LLC ACH 4471” was corrected by code so the statement adds up with its opening and closing balances."]);
+assert.strictEqual(res.data.lines.find((l) => /BLOOM/.test(l.description)).direction, "credit");
+assert.strictEqual(M.callLog().filter((c) => c.task === "statement").length, 2, "asked once more with the hint before repairing");
+M._configureMock({ delay: 0, fail: { direction: "retry" } });
+await M.prepareDeviceModel();
+res = await readPages({ ai: M, fileName: "statement-2026-10.png", pages: octPage, today: "2026-11-29" });
+assert.deepStrictEqual([res.light, res.warnings], ["green", []], "the retry with the hint fixed it");
+// Missing balances: never green.
+M._configureMock({ delay: 0, fail: { balances: "all" } });
+await M.prepareDeviceModel();
+res = await readPages({ ai: M, fileName: "statement-2026-10.png", pages: octPage, today: "2026-11-29" });
+assert.strictEqual(res.light, "yellow");
+assert.deepStrictEqual(res.warnings, ["Opening and closing balances could not be read, so this statement could not be checked."]);
+assert.deepStrictEqual(res.data.period, { from: "2026-10-01", to: "2026-10-23" }, "no header period: the line dates, not more");
+assert.strictEqual(M.callLog().filter((c) => c.task === "statement").length, 1, "nothing to retry without balances");
+// Both wrong: two lines that do not add up and no single flip fits.
+M._configureMock({ delay: 0, fail: { direction: "all", balances: "" } });
+await M.prepareDeviceModel();
+res = await readPages({ ai: M, fileName: "bank-statement-jan.png", pages: [page[0], page[0]], today: "2026-05-01" });
+assert.strictEqual(res.light, "yellow");
+assert.ok(res.warnings.includes("Money in and money out do not add up to the closing balance. Check this statement."));
 
 console.log("intake checks passed");

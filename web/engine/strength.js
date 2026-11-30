@@ -1,13 +1,12 @@
 // Proof strength: a 0–100 score with transparent parts, and the next best actions with their exact gain.
 // Everything here is code. The AI may only re-phrase a tip's wording (checked: same numbers, same names).
 // Pure module (browser + Node).
-import { monthRange, clientKeys, amountIn } from "./proof.js";
+import { monthRange, clientKeys, amountIn, countsAsIncome } from "./proof.js";
 
 export const WINDOW = 6; // the last 6 completed calendar months
 // Each English text also gets a twin { k, v } (howK, detailK; k/v on an action) so the view can show it in other
 // languages (i18n/i18n.js msg()).
 const say = (k, v) => (v ? { k, v } : { k });
-const COUNTED = new Set(["documented", "cross-checked", "client-confirmed"]);
 export const PARTS = [
   { key: "months", label: "Months covered by bank statements", max: 30, how: `5 points for each of the last ${WINDOW} completed calendar months with at least 15 days of statements.`,
     howK: say("5 points for each of the last {n} completed calendar months with at least 15 days of statements.", { n: WINDOW }) },
@@ -48,18 +47,30 @@ export function proofStrength(res, payments = [], { today } = {}) {
   const covered = new Set(res.series.map((s) => s.month).filter((m) => window.includes(m)));
   const coveredSet = covered;
   const inWindow = covered.size;
-  const counted = payments.filter((x) => COUNTED.has(x.level) && covered.has(String(x.date).slice(0, 7)));
+  // Deposits the user chose to count (self-reported, userChosen) are income, but they never raise the score: in
+  // "checked" they are counted deposits that are not matched (they can only lower the share), they are never
+  // "confirmed", and "diversity" takes the lower of the spread with and without them. "months" comes from the
+  // statements alone.
+  const counted = payments.filter((x) => countsAsIncome(x) && covered.has(String(x.date).slice(0, 7)));
   const keys = clientKeys(counted, payments.map((x) => x.client));
-  const byClient = new Map();
-  counted.forEach((x, i) => byClient.set(keys[i], (byClient.get(keys[i]) || 0) + Math.round(amountIn(x, res) * 100)));
-  const total = [...byClient.values()].reduce((a, b) => a + b, 0);
+  const shareOfTop = (skipChosen) => {
+    const byClient = new Map();
+    counted.forEach((x, i) => { if (!(skipChosen && x.userChosen)) byClient.set(keys[i], (byClient.get(keys[i]) || 0) + Math.round(amountIn(x, res) * 100)); });
+    const total = [...byClient.values()].reduce((a, b) => a + b, 0);
+    return total ? Math.max(...byClient.values()) / total : 0;
+  };
+  const chosenN = counted.filter((x) => x.userChosen).length;
+  const withoutChosen = counted.length - chosenN;
   const now = {
     covered: inWindow, payments: counted.length,
-    matched: counted.filter((x) => x.level === "cross-checked" || x.level === "client-confirmed").length,
-    clientsConfirmed: new Set(counted.map((x, i) => (x.level === "client-confirmed" ? keys[i] : null)).filter(Boolean)).size,
-    top1: total ? Math.max(...byClient.values()) / total : 0,
+    matched: counted.filter((x) => !x.userChosen && (x.level === "cross-checked" || x.level === "client-confirmed")).length,
+    clientsConfirmed: new Set(counted.map((x, i) => (!x.userChosen && x.level === "client-confirmed" ? keys[i] : null)).filter(Boolean)).size,
+    // The largest client's share that gives the fewer points (a higher share); without other deposits, the share with them.
+    top1: chosenN && withoutChosen ? Math.max(shareOfTop(false), shareOfTop(true)) : shareOfTop(false),
   };
-  const p = points(now);
+  // With only chosen deposits there is no independent spread to score: "diversity" gives no points.
+  const score = (x) => points(chosenN && !withoutChosen ? { ...x, top1: 1 } : x);
+  const p = score(now);
   const details = {
     months: `${inWindow} of ${WINDOW} (${monthName(window[0])} – ${monthName(window.at(-1))})`,
     checked: `${now.matched} of ${now.payments} deposits`,
@@ -72,7 +83,7 @@ export function proofStrength(res, payments = [], { today } = {}) {
     confirmed: now.clientsConfirmed === 1 ? say("1 client") : say("{n} clients", { n: now.clientsConfirmed }),
     diversity: now.payments ? say("largest client {pct}%", { pct: Math.round(now.top1 * 100) }) : say("no deposits yet"),
   };
-  const gain = (change) => points({ ...now, ...change }).total - p.total;
+  const gain = (change) => score({ ...now, ...change }).total - p.total;
   const actions = [];
 
   // 1. The most recent missing month of the scoring window (one step; the rest are counted in the same sentence).

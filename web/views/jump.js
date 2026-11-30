@@ -1,4 +1,4 @@
-// "Jump to" menu for long pages (Passport, Work overview, Money): a native select under the view lead that lists every
+// "Go to" menu for long pages (Passport, Work overview, Money): a native select under the view lead that lists every
 // visible card by its heading, in page order. Choosing one scrolls the card into view, moves focus to its heading and
 // resets the select. The list is built from the page itself and rebuilt when cards appear, disappear or are repainted
 // (the passport cards appear after documents are read), so it always follows the page and its language.
@@ -41,7 +41,7 @@ export function mountJump(view) {
   if (!view) return;
   const wrap = document.createElement("div");
   wrap.className = "jump"; wrap.id = "jump"; wrap.hidden = true;
-  wrap.innerHTML = `<label class="jump-field" for="jump-sel"><span class="jump-label">${esc(t("Jump to"))}</span>
+  wrap.innerHTML = `<label class="jump-field" for="jump-sel"><span class="jump-label">${esc(t("Go to"))}</span>
     <select id="jump-sel"><option value="">${esc(t("Choose a section"))}</option></select></label>`;
   view.before(wrap);
   const sel = wrap.querySelector("select");

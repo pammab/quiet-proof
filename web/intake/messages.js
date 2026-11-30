@@ -37,6 +37,10 @@ export const SENTENCES = [
   say("This does not look like an invoice, a receipt or a bank statement, so it is not used."),
   say("Only page 1 was read for this invoice."),
   say("Only page 1 was read for this receipt."),
+  say("The direction of “{line}” was corrected by code so the statement adds up with its opening and closing balances."),
+  say("Money in and money out do not add up to the closing balance. Check this statement."),
+  say("Opening and closing balances could not be read, so this statement could not be checked."),
+  say("The period in the header does not fit the dates of the lines, so the dates of the first and last lines are used."),
   // schemas.js (warnings; the "… must be …" answer checks are technical and stay English)
   say("The date is in the future."),
   say("No client name found."),
@@ -47,10 +51,11 @@ export const SENTENCES = [
   say("Some lines are dated in the future."),
 ];
 
-// {holes} in these sentences are whole numbers only, so a sentence with other text in it never gets a twin.
+// {holes} in these sentences are whole numbers only, so a sentence with other text in it never gets a twin; the one
+// exception is {line}, a bank line's description, which always sits between “ and ” (and cannot contain ”).
 const RES = SENTENCES.map((k) => {
   const names = [];
-  const body = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_, n) => (names.push(n), "(\\d+)"));
+  const body = k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\{(\w+)\\\}/g, (_, n) => (names.push(n), n === "line" ? "([^”]+)" : "(\\d+)"));
   return { k, names, re: new RegExp(`^${body}(?: |$)`) };
 });
 function parse(text) {

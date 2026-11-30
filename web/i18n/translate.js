@@ -53,17 +53,17 @@ export async function canTranslate() {
   } catch { return "no"; }
 }
 
-// One shared create per language: { p, waiters, lastProgress, downloaded }. Every call waiting on it hears its download
+// One shared create per language: { p, waiters, seq (download progress events so far), downloaded }. Every call waiting on it hears its download
 // progress (which also restarts each call's idle timer).
 const LOG_FAIL = (lang) => logEvent(`Could not translate a text from English with the browser's built-in translator on this device (target: ${lang}; the English was kept; nothing sent)`, "device");
 function shared(T, lang) {
   let e = cache.get(lang);
   if (e) return e;
-  e = { waiters: new Set(), lastProgress: 0, downloaded: false };
+  e = { waiters: new Set(), seq: 0, downloaded: false };
   // created right away (no await before it), so the click still counts as the person's gesture
   e.p = Promise.resolve(T.create({ sourceLanguage: "en", targetLanguage: lang, monitor(m) {
     m.addEventListener("downloadprogress", (ev) => {
-      e.lastProgress = Date.now(); e.downloaded = true;
+      e.seq++; e.downloaded = true;
       for (const w of e.waiters) { w.poke(); try { w.onProgress?.(Number(ev.loaded) || 0); } catch { /* the UI is gone */ } }
     });
   } })).then((tr) => {
@@ -87,17 +87,21 @@ export async function translateText(text, { onProgress } = {}) {
   let id = 0, fail = () => {}, e = null;
   const idle = new Promise((_, rej) => { fail = rej; });
   idle.catch(() => {});
-  const poke = () => { clearTimeout(id); id = setTimeout(() => fail(new Error("timeout")), IDLE); };
-  const w = { poke, onProgress };
+  const w = { onProgress, seen: 0 };
+  // w.seen: the shared create's progress count at the last restart of this call's timer (compared exactly on a timeout,
+  // not with clock times: a timer and Date.now() can disagree by a millisecond).
+  const poke = () => { clearTimeout(id); w.seen = e ? e.seq : 0; id = setTimeout(() => fail(new Error("timeout")), IDLE); };
+  w.poke = poke;
   poke();
   try {
     e = shared(T, lang);
+    w.seen = e.seq;
     e.waiters.add(w);
     let tr;
     try { tr = await Promise.race([e.p, idle]); } catch (err) {
       // A failed create is dropped so the next click tries again; an idle timeout drops it only when its download has
-      // not moved for IDLE ms either (another call may still be watching it progress).
-      if (cache.get(lang) === e && (err?.message !== "timeout" || Date.now() - e.lastProgress >= IDLE)) cache.delete(lang);
+      // not moved since this call's timer last restarted, i.e. for IDLE ms (another call may still be watching it progress).
+      if (cache.get(lang) === e && (err?.message !== "timeout" || e.seq === w.seen)) cache.delete(lang);
       throw err;
     } finally { e.waiters.delete(w); }
     poke();

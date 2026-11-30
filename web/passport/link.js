@@ -18,7 +18,7 @@ function idb() {
     try {
       const r = indexedDB.open("quietproof-keys", 1);
       r.onupgradeneeded = () => r.result.createObjectStore("keys");
-      r.onsuccess = () => resolve(r.result);
+      r.onsuccess = () => { const db = r.result; db.onversionchange = () => db.close(); resolve(db); }; // never block a reset in another tab
       r.onerror = () => resolve(null);
     } catch { resolve(null); }
   });

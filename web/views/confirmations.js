@@ -30,7 +30,7 @@ export async function render(root, ctx) {
   let res = lastResult();
   if (!res) {
     // Code-only checks (no AI) so this tab works on its own.
-    res = await crossCheck(await listDocs(), { today: localToday(), confirmations: confirmationsForChecks(requests()), countAsIncome: getSettings().countAsIncome || [], clients: clientsOf(getSettings().clients) });
+    res = await crossCheck(await listDocs(), { today: localToday(), confirmations: confirmationsForChecks(requests()), countAsIncome: getSettings().countAsIncome || [], confirmedRepairs: getSettings().confirmedRepairs || [], clients: clientsOf(getSettings().clients) });
   }
   if (!root.isConnected) return;
   const payments = res.payments.filter((p) => p.level !== "client-confirmed");

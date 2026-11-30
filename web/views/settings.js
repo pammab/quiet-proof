@@ -155,6 +155,12 @@ export function render(root, ctx) {
 
     <section class="card wide lk-card" id="lk-card" aria-labelledby="lk-h"></section>
 
+    <section class="card wide st-reset" aria-labelledby="st-reset-h">
+      <h2 id="st-reset-h">${icon("refresh")} ${th("Reset demo")}</h2>
+      <p class="small muted">${th("Start again as on a first visit: deletes every document, work sample, setting, shared-link list, confirmation request and review room kept in this browser, and the key that signs your passports. Your language and theme stay. Links you already shared keep working until they expire.")}</p>
+      <div class="btn-row"><button class="btn tonal" id="st-reset" type="button">${icon("refresh")} ${th("Reset demo")}</button></div>
+    </section>
+
     <section class="card wide st-danger" aria-labelledby="st-del">
       <h2 id="st-del">${icon("warning")} ${th("Delete all my data on this device")}</h2>
       <p>${th("Deletes your documents, work samples, settings and the key that signs your passports from this browser. It cannot be undone.")}</p>
@@ -231,6 +237,7 @@ export function render(root, ctx) {
       (list.querySelector(`input[data-i="${Math.min(i, all.length - 1)}"][data-cf="name"]`) || root.querySelector("#st-client-add")).focus();
     }
   });
+  root.querySelector("#st-reset").onclick = () => ctx.openReset?.();
   root.querySelector("#st-del-btn").onclick = async () => {
     if (!root.querySelector("#st-del-ack").checked) return;
     await eraseLocalData(); // also removes the theme choice; settings are no longer written until the reload

@@ -4,7 +4,7 @@
 
 export const LEVELS = ["self-reported", "documented", "cross-checked", "client-confirmed"];
 export const LEVEL_TEXT = {
-  "self-reported": "Self-reported: only your own invoice or entry supports it; no bank document shows the money arriving.",
+  "self-reported": "Self-reported: only your own word supports it: your invoice or entry with no deposit in a bank statement, or a deposit you chose to count as income yourself.",
   documented: "Documented: the deposit appears in a bank statement you added.",
   "cross-checked": "Cross-checked: one of your invoices matches a deposit in a bank statement (amount, date and payer name).",
   "client-confirmed": "Client-confirmed: confirmed through a link sent to the client (Quiet Proof cannot see who opened it).",
@@ -251,7 +251,7 @@ export function maxMatching(pairs, takenInv = new Set(), takenLine = new Set()) 
  * @param {(bankLine: string, client: string) => Promise<"same"|"different"|"unknown">} [opt.askName]  on-device name check
  * @param {{ lineKey?: string, invoiceId?: string }[]} [opt.confirmations]  client confirmations
  */
-export async function crossCheck(docs, { today = localToday(), askName, confirmations = [], countAsIncome = [], clients = [], maxAsk = 20 } = {}) {
+export async function crossCheck(docs, { today = localToday(), askName, confirmations = [], countAsIncome = [], confirmedRepairs = [], clients = [], maxAsk = 20 } = {}) {
   const usable = docs.filter((d) => ["green", "yellow"].includes(d.status) && d.data);
   const waiting = docs.filter((d) => ["waiting", "reading"].includes(d.status)).length;
   const statements = usable.filter((d) => d.kind === "statement");
@@ -265,7 +265,10 @@ export async function crossCheck(docs, { today = localToday(), askName, confirma
   const whyK = new Map();
   const excluded = notIncome(lines, periods, whyK);
   const keyOf = (l) => `${l.docId}:${l.index}`;
-  for (const k of countAsIncome) excluded.delete(k); // the user said "count it as income"
+  // The user said "count it as income": such a deposit is counted, but as self-reported (the user's own choice), unless
+  // a payer-name match with an invoice or a client confirmation backs it (then the choice changes nothing).
+  const chosen = new Set(countAsIncome.filter((k) => excluded.has(k)));
+  for (const k of countAsIncome) excluded.delete(k);
   const allCredits = lines.filter((l) => l.direction === "credit");
 
   // Names for every candidate pair: code first, the on-device model only when code is unsure (at most maxAsk questions
@@ -305,8 +308,9 @@ export async function crossCheck(docs, { today = localToday(), askName, confirma
   for (const line of credits) {
     const lk = `${line.docId}:${line.index}`;
     const m = matchByLine.get(lk);
-    let level = "documented", how = `Deposit in ${line.docName}.` + (countAsIncome.includes(lk) ? " You chose to count it as income." : "");
-    let howK = [say("Deposit in {name}.", { name: line.docName }), ...(countAsIncome.includes(lk) ? [say("You chose to count it as income.")] : [])];
+    const byChoice = chosen.has(lk) && !(m && m.name === "same");
+    let level = byChoice ? "self-reported" : "documented", how = `Deposit in ${line.docName}.` + (byChoice ? " You chose to count it as income, so it is self-reported: it counts in your income and average, but it does not raise your proof strength." : "");
+    let howK = [say("Deposit in {name}.", { name: line.docName }), ...(byChoice ? [say("You chose to count it as income, so it is self-reported: it counts in your income and average, but it does not raise your proof strength.")] : [])];
     const invName = m && (m.inv.data.number || m.inv.name);
     const madeAfter = m && m.inv.source === "made" && m.inv.addedAt && localToday(new Date(m.inv.addedAt)) >= line.date; // an invoice made after the money arrived
     if (m && m.name === "same" && madeAfter) {
@@ -321,8 +325,18 @@ export async function crossCheck(docs, { today = localToday(), askName, confirma
         : say("Invoice {number} ({date}) matches this deposit: amount exact, paid {days} day(s) later, payer name checked by {by}.", hv)];
     } else if (m) { how += ` Invoice ${m.inv.data.number || m.inv.name} has the same amount and a fitting date, but the payer name could not be checked yet.`;
       howK.push(say("Invoice {number} has the same amount and a fitting date, but the payer name could not be checked yet.", { number: invName })); }
-    if (confirmedLines.has(lk) || (m && confirmedInv.has(m.inv.id))) { level = "client-confirmed"; how += " Confirmed through a link sent to the client."; howK.push(say("Confirmed through a link sent to the client.")); }
-    payments.push({ key: lk, date: line.date, amount: line.amount, currency: line.currency,
+    const confirmed = confirmedLines.has(lk) || (m && confirmedInv.has(m.inv.id));
+    if (confirmed) { level = "client-confirmed"; how += " Confirmed through a link sent to the client."; howK.push(say("Confirmed through a link sent to the client.")); }
+    // A line code flipped into money in (to make the balances add up): self-reported and not counted as income until the
+    // person confirms it ("Confirm this line"); then it is judged like any other deposit, with a note.
+    const repaired = line.repaired === true, repairPending = repaired && !confirmedRepairs.includes(lk);
+    if (repairPending) {
+      level = "self-reported";
+      how += " Its direction was corrected by code so the statement adds up, so it is not counted as income until you confirm it.";
+      howK.push(say("Its direction was corrected by code so the statement adds up, so it is not counted as income until you confirm it."));
+    } else if (repaired) { how += " Its direction was corrected by code and confirmed by you."; howK.push(say("Its direction was corrected by code and confirmed by you.")); }
+    payments.push({ key: lk, date: line.date, amount: line.amount, currency: line.currency, ...(byChoice && !confirmed && !repairPending ? { userChosen: true } : {}),
+      ...(repaired ? { repaired: true, ...(repairPending ? { repairPending: true } : {}) } : {}),
       payer: m && m.name === "same" ? m.inv.data.client : line.description, client: m && m.name === "same" ? m.inv.data.client || null : null,
       description: line.description, level, how, howK,
       invoiceId: m?.inv.id || null, statementId: line.docId });

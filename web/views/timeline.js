@@ -63,7 +63,8 @@ export function mount(root, ctx) {
       const res = lastResult();
       const statements = (ctx.docs || []).filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
       if (!res || !statements.length) { root.innerHTML = ""; return; }
-      claims = computeClaims({ payments: res.payments, statements, months: 12, fx: getSettings().fx || null });
+      // Strict, like every passport: only deposits backed by statements that add up.
+      claims = computeClaims({ payments: res.payments, statements, months: 12, fx: getSettings().fx || null, strict: true, statementStatus: Object.fromEntries((res.arithmetic || []).map((a) => [a.docId, a.status])) });
       if (!claims.ok && claims.needsRates) { root.innerHTML = ratesCard(tr("Income by month"), claims, "tl-card"); return; }
     }
     const t = timeline(claims);

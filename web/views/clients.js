@@ -19,7 +19,7 @@ export async function render(root, ctx) {
   root.innerHTML = `<div class="grid"><div class="card wide"><p class="muted">${th("Loading your clients…")}</p></div></div>`;
   const docs = await listDocs();
   const list = () => clientsOf(getSettings().clients);
-  const runCheck = () => crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], clients: list() });
+  const runCheck = () => crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], confirmedRepairs: getSettings().confirmedRepairs || [], clients: list() });
   let check = await runCheck();
   if (!root.isConnected) return;
   const invoices = docs.filter((d) => d.kind === "invoice" && ["green", "yellow"].includes(d.status) && d.data);

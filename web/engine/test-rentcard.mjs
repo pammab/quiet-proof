@@ -45,6 +45,18 @@ assert.deepEqual(c.clientBand, [40, 60]);     // Bloom 4,800 / 11,399.5 = 42%
 assert.deepEqual(c.evidence.map((e) => [e.month, e.crossChecked, e.clientConfirmed, e.documented]),
   [["2026-01", 1, 0, 1], ["2026-02", 0, 0, 0], ["2026-03", 1, 1, 0], ["2026-04", 0, 0, 1]]);
 assert.equal(rentCard(res, { rent: 0 }), null, "no rent, no card");
+// no deposit counted by the applicant's own choice: 4 numbers per month, as older cards; with one, a 5th, and both read back
+assert.ok(discloseRentCard(c, {}).lines.evidence.months.every((r) => r.length === 4));
+{
+  const own = { ...c, evidence: c.evidence.map((e, i) => ({ ...e, userChosen: i === 2 ? 1 : 0 })) };
+  const d = discloseRentCard(own, {});
+  assert.deepEqual(d.lines.evidence.months.map((r) => r[4]), [0, 0, 1, 0]);
+  assert.deepEqual(checkRentCard(d, { months: 4, from: "2026-01", to: "2026-04" }).lines.evidence.months[2], ["2026-03", 1, 1, 0, 1]);
+  const mixed = structuredClone(d); mixed.lines.evidence.months[0].pop();
+  assert.equal(checkRentCard(mixed), null, "rows of different lengths are refused");
+  const six = structuredClone(d); six.lines.evidence.months.forEach((r) => r.push(0));
+  assert.equal(checkRentCard(six), null);
+}
 
 // default: every line shown, and nothing exact or named leaks into the link
 const all = discloseRentCard(c, {});

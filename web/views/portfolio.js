@@ -10,6 +10,7 @@ import { getSettings } from "../settings.js";
 import { redactedText, caseStudyPayload, INSTRUCTIONS } from "../cloud/payloads.js";
 import { cloudWrite } from "../cloud/receipt.js";
 import { logEvent } from "../privacy-log.js";
+import { skippedNotice } from "./notice.js";
 import { t as tr, th, currentLang, monthName } from "../i18n/i18n.js";
 
 export const title = "Confidential portfolio";
@@ -63,7 +64,9 @@ export function render(root, ctx) {
     root.querySelector("#pf-msg").innerHTML = `<p class="small muted">${mark("wait").replace("mark ", "mark sm ")} ${th("Looking for words on this device…")}</p>`;
     const { added, skipped } = await addPieces([...files], ctx.ai);
     if (added.length) selected = added.at(-1);
-    root.querySelector("#pf-msg").innerHTML = skipped.map((s) => `<p class="state-msg warn small">${icon("warning")}<span>${esc(s.name)}: ${esc(s.why)}</span></p>`).join("");
+    // One compact line for all skipped files, with the list under "Details".
+    const DUP = "This file is already in your portfolio.";
+    root.querySelector("#pf-msg").innerHTML = skippedNotice(skipped.map((s) => ({ name: s.name, why: s.why === DUP ? tr("already added") : s.why })), { dupWhy: tr("already added") });
     await paint();
     if (added.length) root.querySelector("#pf-editor")?.scrollIntoView({ block: "start", behavior: "smooth" });
   };

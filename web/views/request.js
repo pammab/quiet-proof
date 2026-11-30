@@ -56,10 +56,13 @@ export async function render(root, ctx) {
   }
 
   const docs = await listDocs();
-  const checks = await crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], clients: clientsOf(getSettings().clients) });
+  const checks = await crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], confirmedRepairs: getSettings().confirmedRepairs || [], clients: clientsOf(getSettings().clients) });
   if (!root.isConnected) return;
   const statements = docs.filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
-  const res = computeClaims({ payments: checks.payments, statements, months: t.months, rent: t.rent || 0, rentMultiple: sharingDefaults().rentMultiple, fx: getSettings().fx || null });
+  // Answers are strict passports too: only deposits backed by statements that add up.
+  const strict = true;
+  const statementStatus = Object.fromEntries(checks.arithmetic.map((a) => [a.docId, a.status]));
+  const res = computeClaims({ payments: checks.payments, statements, months: t.months, rent: t.rent || 0, rentMultiple: sharingDefaults().rentMultiple, fx: getSettings().fx || null, strict, statementStatus });
   const opts = { mode: "yesno", showName: true, days: VALID_DAYS };
   let done = false; // after sending or declining, the card is locked
 
@@ -68,7 +71,7 @@ export async function render(root, ctx) {
     if (!a.ok) {
       root.innerHTML = `<div class="card wide"><h2>${icon("doc")} ${th("Request")}</h2><p>${ask}</p>
         <p class="state-msg warn">${icon("warning")}<span>${esc(a.reason)}</span></p>
-        <div class="btn-row"><a class="btn" href="#passport">${icon(res.needsRates ? "info" : "upload")} ${res.needsRates ? th("Open the Passport page") : th("Add bank statements")}</a>
+        <div class="btn-row"><a class="btn" href="#${res.needsRates ? "passport" : "documents"}">${icon(res.needsRates ? "info" : "upload")} ${res.needsRates ? th("Open the Passport page") : th("Add bank statements")}</a>
           <button class="btn ghost" id="rq-decline" type="button">${th("Decline the request")}</button></div>
         <div id="rq-result" aria-live="polite"></div></div>`;
       return;
@@ -135,7 +138,8 @@ export async function render(root, ctx) {
       const a = buildAnswer(res, t, opts);
       const iat = localToday();
       const passport = { v: 1, id: newId(), iat, exp: addDays(iat, opts.days), name: opts.showName ? shortName(ctx.profile.name) : null,
-        period: a.period, claims: a.claims, revocable: false, evidence: { ...a.evidence, clientsConfirmed: res.evidence.clientsConfirmed },
+        period: a.period, claims: a.claims, revocable: false, evidence: { ...a.evidence, ...(res.evidence.userChosen ? { userChosen: res.evidence.userChosen } : {}), clientsConfirmed: res.evidence.clientsConfirmed },
+        strict: true, excluded: res.excluded,
         request: requestStamp(id, t) };
       const { fragment, fingerprint } = await signPassport(passport);
       logEvent("Signed an answer to an income request on this device", "device");

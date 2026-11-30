@@ -172,6 +172,33 @@ export function invoicePdf(inv) {
   pages.forEach((p, k) => { p.push(`BT /F1 8 Tf 40 40 Td (${pdfStr(`This invoice is a request for payment. It is not a receipt.${n > 1 ? `   Page ${k + 1} of ${n}` : ""}`)}) Tj ET`); });
   return { ...pdfFile(pages, `Invoice ${inv.number}`), replaced, pages: n };
 }
+/**
+ * A plain text document as a PDF (Letter pages, standard Helvetica, Latin-1 text; used for the passport viewer's "Save as
+ * PDF" on phones). blocks: [{ text, size = 10, bold = false, gap = 4 (points after), indent = 0 }]; long lines wrap by
+ * words, and pages are added as needed. footer: a small line at the bottom of every page (with "k / n" when several).
+ * Text a standard font cannot show becomes "?" and `replaced` is true (callers with non-Latin text use English instead).
+ * Returns { bytes, replaced, pages }.
+ */
+export function textPdf(title, blocks, { footer = "" } = {}) {
+  const W = 612, H = 792, LEFT = 40, BOTTOM = 64, pages = [[]];
+  let replaced = false, y = H - 56;
+  const ops = () => pages[pages.length - 1];
+  for (const b of blocks || []) {
+    const size = b.size || 10, indent = b.indent || 0, lead = Math.round(size * 1.3);
+    // Helvetica's average glyph is about half the font size wide; 0.52 keeps lines inside the margins.
+    const n = Math.max(20, Math.floor((W - 2 * LEFT - indent) / (size * 0.52)));
+    for (const line of wrap(String(b.text ?? "").replace(/€/g, "EUR ").replace(/\s+/g, " ").trim(), n)) {
+      if (y - lead < BOTTOM) { pages.push([]); y = H - 56; }
+      const p = pdfSafe(line); replaced ||= p.replaced;
+      ops().push(`BT /${b.bold ? "F2" : "F1"} ${size} Tf ${LEFT + indent} ${y} Td (${pdfStr(p.text)}) Tj ET`);
+      y -= lead;
+    }
+    y -= b.gap ?? 4;
+  }
+  const n = pages.length;
+  pages.forEach((p, k) => { const f = pdfSafe(`${footer}${n > 1 ? `   ${k + 1} / ${n}` : ""}`); replaced ||= f.replaced; if (f.text.trim()) p.push(`BT /F1 8 Tf ${LEFT} 40 Td (${pdfStr(f.text)}) Tj ET`); });
+  return { ...pdfFile(pages, title), replaced, pages: n };
+}
 /** Pages of drawing operations → a PDF file (Uint8Array). Objects: catalog, pages, 2 fonts, info, then page + content. */
 function pdfFile(pages, title) {
   const W = 612, H = 792, n = pages.length;

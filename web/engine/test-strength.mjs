@@ -78,4 +78,25 @@ for (const [bad, act, why] of [
   ["Add the invoice for the $1,000 deposit from NORTHWIND LTD WIRE on 2026-01-20 to prove your income to landlords.", inv, "prove/landlord"],
   ["Bloom: add the invoice for the $1,000 deposit from NORTHWIND LTD WIRE on 2026-01-20.", inv, "added name as first word"],
 ]) assert.equal(checkTip(bad, act), null, why);
+// Deposits counted by the user's own choice never raise the score: not matched, not confirmed, and the client spread
+// is the lower of with and without them
+{
+  const chosen = (date, amount, payer) => pay(date, amount, "self-reported", payer, { userChosen: true });
+  const statements = [st("2026-01-01", "2026-02-28"), st("2026-04-01", "2026-04-30")];
+  const base = proofStrength(res, payments, { today: "2026-05-10" });
+  for (const extra of [[chosen("2026-02-20", 3000, "NEW PAYER A")], [chosen("2026-04-20", 400, "TRANSFER FROM SAVINGS"), chosen("2026-01-25", 800, "REFUND X")]]) {
+    const all = [...payments, ...extra];
+    const r2 = computeClaims({ payments: all, statements, months: WINDOW });
+    assert.ok(r2.evidence.userChosen === extra.length && r2.claims.average.value > res.claims.average.value, "counted in income");
+    const s2 = proofStrength(r2, all, { today: "2026-05-10" });
+    s2.parts.forEach((p, i) => assert.ok(p.points <= base.parts[i].points, `${p.key} not raised`));
+    assert.ok(s2.total <= base.total);
+    assert.equal(s2.parts[1].detail, `3 of ${4 + extra.length} deposits`, "counted, not matched");
+    assert.ok(!s2.actions.some((a) => /NEW PAYER|SAVINGS|REFUND/.test(a.text)), "no invoice step for a chosen deposit");
+  }
+  // only chosen deposits: no spread to score, nothing matched
+  const only = [chosen("2026-01-10", 2000, "A"), chosen("2026-02-10", 2000, "B")];
+  const s3 = proofStrength(computeClaims({ payments: only, statements, months: WINDOW }), only, { today: "2026-05-10" });
+  assert.deepEqual(s3.parts.map((p) => p.points), [15, 0, 0, 0]);
+}
 console.log("proof strength checks passed");

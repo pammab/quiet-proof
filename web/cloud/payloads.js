@@ -17,6 +17,7 @@ export function evidenceSentence(ev = {}) {
   if (ev.crossChecked) parts.push(`${ev.crossChecked} deposit${ev.crossChecked === 1 ? " was" : "s were"} cross-checked against an invoice`);
   if (ev.clientConfirmed) parts.push(`${ev.clientConfirmed} confirmed through a link sent to the client`);
   if (ev.documentedOnly) parts.push(`${ev.documentedOnly} ${ev.documentedOnly === 1 ? "is" : "are"} documented by a bank statement only`);
+  if (ev.userChosen) parts.push(`${ev.userChosen} ${ev.userChosen === 1 ? "was" : "were"} counted by the applicant's own choice (not from an invoice match)`);
   return parts.length ? `Of the deposits counted, ${parts.join("; ")}.` : "The figures come from bank statements the applicant added.";
 }
 
@@ -52,7 +53,7 @@ export function coverLetterPayload({ name, period, shown, evidence }) {
     claims: (shown || []).filter(Boolean).map((c) => ({ claim: String(c.label), value: String(c.value) })),
     evidence: {
       bankStatements: n(evidence?.statements), depositsCounted: n(evidence?.payments), crossChecked: n(evidence?.crossChecked),
-      clientConfirmed: n(evidence?.clientConfirmed), documentedOnly: n(evidence?.documented),
+      clientConfirmed: n(evidence?.clientConfirmed), documentedOnly: n(evidence?.documented), userChosen: n(evidence?.userChosen),
     },
     preparedBy: "the applicant, with Quiet Proof (not verified by a bank)",
   };

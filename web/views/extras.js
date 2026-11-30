@@ -35,7 +35,7 @@ export async function render(root, ctx, section = "overview") {
   const docs = await listDocs();
   // Always recompute with code (no AI): totals do not depend on the name check, and the last on-screen result may be
   // from before documents were added or removed.
-  const res = await crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], clients: clientsOf(getSettings().clients) });
+  const res = await crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], confirmedRepairs: getSettings().confirmedRepairs || [], clients: clientsOf(getSettings().clients) });
   if (!root.isConnected) return;
   const statements = docs.filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
   const months = coveredMonths(statements);

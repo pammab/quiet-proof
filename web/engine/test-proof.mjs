@@ -28,6 +28,46 @@ const { top1Raw, ...cl } = r.claims.clients;
 assert.deepStrictEqual(cl, { count: 4, top1: 49, top2: 80 });  // Bloom 4800 / 9750.5 = 49%; + Orchid 3000 = 80%
 assert.deepStrictEqual({ ...r.claims.rent, ratioRaw: undefined }, { rent: 1200, ratio: 2.7, ratioRaw: undefined, multiple: 3, currency: "USD" });
 assert.deepStrictEqual([r.evidence.payments, r.evidence["cross-checked"], r.evidence.selfReportedNotCounted, r.evidence.clientsConfirmed], [5, 2, 1, 1]);
+assert.strictEqual(r.evidence.userChosen, 0);
+// A deposit the user chose to count: counted in income and the average, as self-reported (evidence.userChosen), never as
+// documented, and not among the "invoices without a deposit"
+{
+  const chosen = { ...pay("2026-03-20", 600, "self-reported", "TRANSFER FROM SAVINGS"), userChosen: true };
+  const rc = computeClaims({ payments: [...payments, chosen], statements, rent: 1200 });
+  assert.deepStrictEqual(rc.series.map((s) => s.amount), [3400, 3350.5, 3600]);
+  assert.deepStrictEqual([rc.evidence.payments, rc.evidence.documented, rc.evidence.userChosen, rc.evidence.selfReportedNotCounted], [6, 2, 1, 1]);
+  assert.deepStrictEqual(rc.evidenceByMonth.map((e) => e.userChosen), [0, 0, 1]);
+  assert.strictEqual(rc.evidenceByMonth[2].documented, 1);
+}
+// Strict passport: only cross-checked, client-confirmed, or documented in a statement that adds up
+{
+  const S = (id, from, to) => ({ id, data: { period: { from, to } } });
+  const sts = [S("good", "2026-01-01", "2026-02-28"), S("bad", "2026-03-01", "2026-03-31")];
+  const status = { good: "ok", bad: "mismatch" };
+  const P = (date, amount, level, statementId, extra = {}) => ({ date, amount, level, payer: "X " + amount, currency: "USD", statementId, ...extra });
+  const pays = [
+    P("2026-01-10", 2000, "cross-checked", "good"), P("2026-01-20", 500, "documented", "good"),
+    P("2026-02-10", 1500, "client-confirmed", "good"), P("2026-02-15", 700, "self-reported", "good", { userChosen: true }),
+    P("2026-02-18", 900, "self-reported", "good", { repaired: true, repairPending: true }),
+    P("2026-02-20", 400, "self-reported", null),                 // an invoice without a deposit
+    P("2026-03-05", 3000, "documented", "bad"), P("2026-03-09", 800, "cross-checked", "bad"),
+  ];
+  const loose = computeClaims({ payments: pays, statements: sts, months: 6 });
+  assert.deepStrictEqual(loose.series.map((x) => x.amount), [2500, 2200, 3800]);
+  assert.strictEqual(loose.strict, false); assert.strictEqual(loose.excluded, undefined);
+  const strict = computeClaims({ payments: pays, statements: sts, months: 6, strict: true, statementStatus: status });
+  assert.ok(strict.ok && strict.strict);
+  assert.deepStrictEqual(strict.series.map((x) => x.month), ["2026-01", "2026-02"], "a month covered only by a statement that does not add up is left out");
+  assert.deepStrictEqual(strict.series.map((x) => x.amount), [2500, 1500]);
+  assert.strictEqual(strict.claims.average.value, 2000);
+  assert.deepStrictEqual(strict.excluded, { selfReported: 2, unconfirmedRepair: 1, uncheckedStatement: 2 });
+  assert.deepStrictEqual([strict.evidence.payments, strict.evidence.userChosen, strict.evidence.documented], [3, 0, 1]);
+  // only bad statements: no strict passport, with a reason
+  const none = computeClaims({ payments: pays, statements: [sts[1]], strict: true, statementStatus: status });
+  assert.strictEqual(none.ok, false); assert.match(none.reason, /adds up/);
+  // unknown balances count as not checked
+  assert.strictEqual(computeClaims({ payments: pays, statements: sts, strict: true, statementStatus: { good: "unknown", bad: "ok" } }).series.map((x) => x.month).join(), "2026-03");
+}
 assert.strictEqual(computeClaims({ payments, statements: [st("2026-01-05", "2026-01-15")] }).ok, false, "11 days is too little");
 assert.strictEqual(computeClaims({ payments: [...payments, { ...payments[0], currency: "EUR" }], statements }).ok, false, "mixed currencies are refused");
 assert.strictEqual(computeClaims({ payments, statements, threshold: 3200 }).claims.monthsAbove.above, 2);

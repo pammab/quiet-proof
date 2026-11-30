@@ -1,10 +1,10 @@
-// "Find a verified accountant (preview)": a VISION screen. Sample profiles (invented people, no photos), how vetting and
+// "Find an accountant (preview)": a VISION screen. Sample profiles (invented people, no photos), how vetting and
 // payment would work, and a demo booking flow. No real accountants, no payments, nothing sent anywhere.
 import { esc, icon } from "../ui.js";
 import { logEvent } from "../privacy-log.js";
 import { t as tr, th } from "../i18n/i18n.js";
 
-export const title = "Find a verified accountant (preview)";
+export const title = "Find an accountant (preview)";
 export const lead = "How Quiet Proof could connect freelancers with vetted accountants. Today you can invite your own accountant to a review room.";
 
 export const FEE_PCT = 10; // platform fee shown in the demo (paid by the accountant out of the price)

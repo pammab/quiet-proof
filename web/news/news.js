@@ -82,8 +82,20 @@ export function needsConsent(plan, agreed) {
   const hosts = new Set(agreed?.hosts || []), words = new Set(agreed?.words || []);
   return plan.some((r) => !hosts.has(r.host) || r.words.some((w) => !words.has(w)));
 }
-/** The requests for one fetchable source and the chosen sectors ([] for a link-only source). */
-export function feedRequests(source, chosen) {
+/** How far back the services are asked to look: the last 12 months (the widest "Period" below "All" too). */
+export const FETCH_MONTHS = 12;
+/** The day `months` calendar months before `now` (YYYY-MM-DD, UTC; the 31st of a shorter month becomes its last day). */
+export function monthsAgo(months, now = Date.now()) {
+  const d = new Date(now), y = d.getUTCFullYear(), m = d.getUTCMonth() - months;
+  const last = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(y, m, Math.min(d.getUTCDate(), last))).toISOString().slice(0, 10);
+}
+/**
+ * The requests for one fetchable source and the chosen sectors ([] for a link-only source). Every request asks for recent
+ * items, newest first: the Federal Register by publication date (order=newest, publication_date ≥ 12 months ago), Hacker
+ * News by date (created after that day), GDELT sorted by date (its index only keeps recent months).
+ */
+export function feedRequests(source, chosen, { now = Date.now() } = {}) {
   const words = sourceWords(source, chosen);
   if (!words.length || !HOSTS[source.kind]) return [];
   const q = (w) => (w.includes(" ") ? `"${w}"` : w);
@@ -91,9 +103,11 @@ export function feedRequests(source, chosen) {
     const query = `${words.length > 1 ? `(${words.map(q).join(" OR ")})` : q(words[0])} sourcelang:english`;
     return [`https://api.gdeltproject.org/api/v2/doc/doc?query=${encodeURIComponent(query)}&mode=artlist&format=json&maxrecords=40&sort=datedesc`];
   }
-  if (source.kind === "fedreg") return [`https://www.federalregister.gov/api/v1/documents.json?per_page=20&order=newest&conditions%5Bterm%5D=${encodeURIComponent(words.map((w) => `"${w}"`).join(" | "))}`];
+  const since = monthsAgo(FETCH_MONTHS, now);
+  if (source.kind === "fedreg") return [`https://www.federalregister.gov/api/v1/documents.json?per_page=20&order=newest&conditions%5Bpublication_date%5D%5Bgte%5D=${since}&conditions%5Bterm%5D=${encodeURIComponent(words.map((w) => `"${w}"`).join(" | "))}`];
   // Hacker News search has no OR: one request per word (at most 3).
-  return words.slice(0, 3).map((w) => `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=15&query=${encodeURIComponent(w)}`);
+  const after = Math.floor(Date.parse(`${since}T00:00:00Z`) / 1000);
+  return words.slice(0, 3).map((w) => `https://hn.algolia.com/api/v1/search_by_date?tags=story&hitsPerPage=15&numericFilters=${encodeURIComponent(`created_at_i>${after}`)}&query=${encodeURIComponent(w)}`);
 }
 
 const httpUrl = (u) => { try { const x = new URL(String(u)); return x.protocol === "https:" || x.protocol === "http:" ? x.href : null; } catch { return null; } };
@@ -150,9 +164,19 @@ export function addAILabels(items, ai, chosen) {
 }
 /** The same items labelled again for new sectors (code's labels redone; AI labels kept only for sectors still chosen). */
 export const relabel = (items, chosen) => items.map((it) => ({ ...it, sectors: codeSectors(`${it.title} ${it.snippet}`, chosen), aiSectors: (it.aiSectors || []).filter((k) => chosen.includes(k)) }));
-/** Items shown for a sector filter ("all" or an id) and a source filter ("all" or a source id). */
-export function filterItems(items, { sector = "all", source = "all" } = {}) {
-  return items.filter((it) => (sector === "all" || it.sectors.includes(sector) || it.aiSectors.includes(sector)) && (source === "all" || it.sourceId === source));
+/** The "Period" choices: months back from today (null = all). */
+export const PERIODS = { "1m": 1, "3m": 3, "12m": 12, all: null };
+export const DEFAULT_PERIOD = "12m";
+/**
+ * Items shown for a sector filter ("all" or an id), a source filter ("all" or a source id) and a period (PERIODS key;
+ * default the last 12 months), newest first. Items without a date are shown only under "all".
+ */
+export function filterItems(items, { sector = "all", source = "all", period = DEFAULT_PERIOD } = {}, now = Date.now()) {
+  const months = period in PERIODS ? PERIODS[period] : PERIODS[DEFAULT_PERIOD];
+  const since = months ? monthsAgo(months, now) : null;
+  return items.filter((it) => (sector === "all" || it.sectors.includes(sector) || it.aiSectors.includes(sector)) && (source === "all" || it.sourceId === source)
+    && (!since || (it.date && String(it.date).slice(0, 10) >= since)))
+    .sort((a, b) => (Date.parse(b.date || 0) || 0) - (Date.parse(a.date || 0) || 0));
 }
 export const UPDATES = { off: "When I open this tab (at most every 3 hours)", daily: "At most once a day, when I open this tab", weekly: "At most once a week, when I open this tab" };
 /** Whether the cache is old for the chosen update rhythm (the tab refreshes then). */

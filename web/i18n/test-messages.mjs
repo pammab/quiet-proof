@@ -114,11 +114,14 @@ walk("strength", proofStrength(computeClaims({ payments: [], statements: [st("20
 // ---------- (a) intake sentences ----------
 for (const k of SENTENCES) assert.ok(keys.has(k), `intake: "${k}" is not a key the translation check knows`);
 const samples = ["Dates read as day/month/year.", "3 row(s) without a date or amount were skipped.", "Only the first 20 of 31 pages were read.",
-  "Could not read page 2 of this statement. The private AI's answer did not pass the checks twice in a row. Try \"Read again\", or use a clearer image."];
+  "Could not read page 2 of this statement. The private AI's answer did not pass the checks twice in a row. Try \"Read again\", or use a clearer image.",
+  "The direction of “BLOOM STUDIO LLC ACH 4471” was corrected by code so the statement adds up with its opening and closing balances."];
 for (const s of samples) checkTwin("intake", s, twinOf(s), s);
 assert.equal(twinOf("Detail: total must be a number greater than 0"), null, "technical details keep no twin");
 assert.equal(twinOf("Only the first many of 31 pages were read."), null, "holes take whole numbers only");
 assert.deepEqual(twinOf("The file has no rows."), { k: "The file has no rows." });
+assert.deepEqual(twinOf("The direction of “RENT, OCT” was corrected by code so the statement adds up with its opening and closing balances."),
+  { k: "The direction of “{line}” was corrected by code so the statement adds up with its opening and closing balances.", v: { line: "RENT, OCT" } }, "{line} takes the bank line's text");
 
 for (const f of ["crosscheck", "tamper", "month", "strength", "timeline", "intake"]) assert.ok(seen.get(f) >= 3, `few ${f} messages checked: ${seen.get(f) || 0}`);
 

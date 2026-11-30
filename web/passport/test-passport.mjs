@@ -42,4 +42,22 @@ assert.strictEqual(qrMatrix("hello", { ecl: "L" }).version, 1);
 assert.ok(qrSvg("hello").startsWith("<svg") && qrSvg("hello").includes('aria-label="QR code"'));
 assert.throws(() => qrMatrix("x".repeat(3000), { ecl: "H" }));
 
+// The evidence counts are signed with the passport: a link with userChosen verifies, changing it breaks the signature,
+// and an older link without the field still verifies as before.
+{
+  const pair = await deviceKey();
+  const ev = { statements: 2, payments: 7, crossChecked: 3, clientConfirmed: 1, documented: 2, clientsConfirmed: 1 };
+  const base = { v: 1, id: newId(), iat: "2026-11-01", exp: "2099-01-01", period: { from: "2026-01", to: "2026-03", months: 3 }, claims: [], revocable: false };
+  const older = await signPassport({ ...base, evidence: ev }, pair);
+  const ro = await verifyFragment(older.fragment);
+  assert.ok(ro.ok && !("userChosen" in ro.passport.evidence));
+  const newer = await signPassport({ ...base, evidence: { ...ev, documented: 1, userChosen: 1 } }, pair);
+  const rn = await verifyFragment(newer.fragment);
+  assert.ok(rn.ok && rn.passport.evidence.userChosen === 1);
+  const [v, payload, sig, pub] = newer.fragment.split(".");
+  const changed = JSON.parse(new TextDecoder().decode(unb64u(payload))); changed.evidence.userChosen = 0;
+  assert.ok(!(await verifyFragment([v, b64u(new TextEncoder().encode(JSON.stringify(changed))), sig, pub].join("."))).ok, "userChosen is signed");
+  delete changed.evidence.userChosen;
+  assert.ok(!(await verifyFragment([v, b64u(new TextEncoder().encode(JSON.stringify(changed))), sig, pub].join("."))).ok, "dropping it breaks the signature too");
+}
 console.log("passport link checks passed");

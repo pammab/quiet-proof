@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { LANGS, pickLang, setDict, t, th } from "./i18n.js";
+import { LANGS, pickLang, setDict, t, th, monthName, useLang } from "./i18n.js";
 import { TEXT as TAMPER_TEXT } from "../checks/tamper.js";
 
 const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "..");
@@ -12,7 +12,7 @@ const here = dirname(fileURLToPath(import.meta.url)), web = join(here, "..");
 // and the claim wording.
 // The app's own screens (languages-3, first slice): the shell, the shared status badges, the Passport page's own cards,
 // the trust screen, the app lock and the language line of the settings page.
-export const TRANSLATED = ["verify.js", "confirm.js", "request.js", "passport/rentcard-view.js", "engine/proof.js", "i18n/i18n.js",
+export const TRANSLATED = ["verify.js", "confirm.js", "request.js", "passport/rentcard-view.js", "passport/claim-info.js", "engine/proof.js", "i18n/i18n.js",
   "app.js", "ui.js", "views/passport.js", "views/trust.js", "views/lock.js", "lock/lock.js", "views/settings.js",
   // languages-4: the Passport page's cards (the messages written by the checking code: see CODED below)
   "views/documents.js", "views/checks.js", "views/month.js", "views/timeline.js", "views/strength.js", "views/tamper.js",
@@ -42,8 +42,10 @@ export const TRANSLATED = ["verify.js", "confirm.js", "request.js", "passport/re
   // languages-6: "Translate on this device" for English text from AI or from outside (the translated text itself comes
   // from the browser's translator on this device, never from these dictionaries)
   "i18n/translate.js", "i18n/translate-ui.js",
-  // the "Jump to" menu of the long pages (its options are the cards' own headings, already translated)
-  "views/jump.js"];
+  // the "Go to" menu of the long pages (its options are the cards' own headings, already translated)
+  "views/jump.js",
+  // compact notices after an action, "On this page" under each lead, and the "Reset demo" confirmation
+  "views/notice.js", "views/onpage.js", "views/reset.js"];
 // languages-9: messages written by the checking code itself. Each English message has a twin whose template is written
 // as say("…") in these files (views show it with msg()); i18n/test-messages.mjs checks that each twin gives the English back.
 export const CODED = ["checks/crosscheck.js", "checks/tamper.js", "engine/month.js", "engine/strength.js", "engine/timeline.js", "intake/messages.js"];
@@ -52,7 +54,9 @@ export const TITLED = ["views/passport.js", "views/trust.js", "views/portfolio.j
   "views/work.js", "views/clients.js", "views/invoices.js", "views/time.js",
   "views/news.js", "views/marketplace.js", "views/settings.js", "views/model.js", "views/request.js",
   // the Money area's sub-pages (Taxes, Reminders, Accountant; their cards come from views/extras.js)
-  "views/money-taxes.js", "views/money-reminders.js", "views/money-accountant.js"];
+  "views/money-taxes.js", "views/money-reminders.js", "views/money-accountant.js",
+  // Work → Documents (its cards come from views/documents.js and views/checks.js)
+  "views/work-documents.js"];
 // Keys passed through a variable (link reasons from passport/link.js).
 export const EXTRA = ["This link is incomplete or damaged.", "The passport data in this link cannot be read.", "The signature does not match: the content was changed after it was signed.",
   "The answer is missing.", "The signature is not valid.",
@@ -60,8 +64,11 @@ export const EXTRA = ["This link is incomplete or damaged.", "The passport data 
   "Landlord", "Lender", "Client", "Someone else",
   "choose who is asking", "type the monthly income to prove (a whole amount greater than 0)", "choose a currency", "choose 3, 6 or 12 months",
   "the rent must be a whole amount greater than 0, or empty", "please answer both questions", "This request was not found.", "This request was already answered.",
-  // The purpose and facts each caller passes to the privacy receipt (cloud/receipt.js shows them with tr(); the title, the
-  // data and the request text stay English). The cover letter's fact with the person's name in it stays English.
+  // The title, purpose and facts each caller passes to the privacy receipt (cloud/receipt.js shows them with tr() on screen;
+  // the data and the request text stay English, and so does the title in the privacy log). A fact with a value is a
+  // keyed sentence with a {placeholder} (the cover letter's fact with the person's name).
+  "Write a case study", "Write a proposal", "Re-word the reply", "Ask AI about this news item", "Write a cover letter",
+  "Your name as shown on the passport (“{name}”).",
   "AI will write a short case study from the text you checked.", "The picture is not sent. Words hidden in the picture (by word, box or brush) are replaced by [hidden], also in text you typed.",
   "Check the text for anything else private before approving.",
   "AI will write a short proposal for this job post.", "The job post (Quiet Proof tried to remove emails, phone numbers, links and handles: check the data above), your skills and your note. Nothing from your documents.",
@@ -113,5 +120,16 @@ assert.equal(t("Valid until {date}.", { date: "2026-12-01" }), "Válido até 202
 assert.equal(th("**Expired** on {date}.", { date: "<x>" }), "<b>Expirado</b> em &lt;x&gt;.");
 assert.equal(th("**Expired** on {date}.", { date: "**typed**" }), "<b>Expirado</b> em **typed**.", "marks typed by a person are not styled");
 assert.equal(t("Not translated {n}", { n: 2 }), "Not translated 2");
+// Month names with a capital initial (the viewer page's header); English unchanged, Chinese has no case.
+setDict("en", {});
+assert.equal(monthName("2026-05", "long", { capital: true }), "May 2026");
+setDict("pt", {}); await useLang("pt", async () => ({}));
+assert.equal(monthName("2026-05", "long", { capital: true }), "Maio de 2026");
+assert.equal(monthName("2026-05"), "maio de 2026", "without the option the language's own case stays");
+await useLang("es", async () => ({}));
+assert.equal(monthName("2026-05", "long", { capital: true }), "Mayo de 2026");
+await useLang("zh", async () => ({}));
+assert.equal(monthName("2026-05", "long", { capital: true }), "2026年5月");
+await useLang("en", async () => ({}));
 setDict("en", {});
 console.log("translation checks passed");

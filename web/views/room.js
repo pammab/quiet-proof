@@ -60,7 +60,7 @@ export function mountRoom(slot, ctx, { docs = [], payments = [], months = [], to
     const list = rooms();
     slot.innerHTML = `<div class="card wide" id="rr-card">
       <h2>${icon("person")} ${th("Invite your accountant to a review room")} ${badge("ON_DEVICE")}</h2>
-      <p class="small">${withLinks(th("{link} — a look at what could come next; today you invite your own."), { link: `<a href="#marketplace" id="rr-market">${icon("search")} ${th("Find a verified accountant (preview)")}</a>` })}</p>
+      <p class="small">${withLinks(th("{link} — a look at what could come next; today you invite your own."), { link: `<a href="#marketplace" id="rr-market">${icon("search")} ${th("Find an accountant (preview)")}</a>` })}</p>
       <p>${th("Before you file anything, your own accountant can look at the items you pick, for a time you choose, and mark each one “OK” or ask a question.")}
         ${th("Each item is **locked on this device**; the server only keeps scrambled data, and the key travels in the link you send.")}</p>
       ${months.length ? `

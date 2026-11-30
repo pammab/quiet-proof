@@ -24,7 +24,7 @@ const randomId = () => [...crypto.getRandomValues(new Uint8Array(12))].map((b) =
 export async function render(root, ctx) {
   root.innerHTML = `<div class="grid"><div class="card wide"><p class="muted">${th("Loading your invoices…")}</p></div></div>`;
   let docs = await listDocs();
-  const runCheck = () => crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], clients: clientsOf(getSettings().clients) });
+  const runCheck = () => crossCheck(docs, { today: localToday(), confirmations: confirmationsForChecks(getSettings().confirmRequests || []), countAsIncome: getSettings().countAsIncome || [], confirmedRepairs: getSettings().confirmedRepairs || [], clients: clientsOf(getSettings().clients) });
   let check = await runCheck();
   if (!root.isConnected) return;
   const seller = getSettings().invoiceSeller || {};

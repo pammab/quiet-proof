@@ -7,6 +7,7 @@ export const SAMPLE = {
     { title: "City tourism boards hire illustrators for spring campaigns (sample headline)", url: "https://news.example.net/tourism-illustrators", seendate: "20261119T120000Z", domain: "news.example.net" },
   ] },
   fedreg: { results: [
+    { title: "Recordkeeping for small business tax credits (sample notice, older)", html_url: "https://www.federalregister.gov/documents/sample-old", publication_date: "2024-06-10", abstract: "A sample notice from more than a year ago.", agencies: [{ name: "Internal Revenue Service" }] },
     { title: "Independent contractor status under the Fair Labor Standards Act (sample notice)", html_url: "https://www.federalregister.gov/documents/sample-1", publication_date: "2026-11-18", abstract: "A sample notice about how workers are classified as independent contractors.", agencies: [{ name: "Labor Department" }] },
   ] },
   hn: { hits: [

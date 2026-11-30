@@ -44,7 +44,7 @@ export function rentCard(result, { rent, multiple = 3 } = {}) {
     atMultiple: amounts.filter((a) => a >= target).length, needMonths: Math.ceil(amounts.length / 2),
     // No income at all: there is no largest client to describe, so the line is left out.
     clientBand: total > 0 ? band(result.claims.clients.top1Raw * 100) : null, top1: total > 0 ? result.claims.clients.top1Raw * 100 : null,
-    evidence: (result.evidenceByMonth || []).map((e) => ({ month: e.month, crossChecked: e["cross-checked"], clientConfirmed: e["client-confirmed"], documented: e.documented })),
+    evidence: (result.evidenceByMonth || []).map((e) => ({ month: e.month, crossChecked: e["cross-checked"], clientConfirmed: e["client-confirmed"], documented: e.documented, userChosen: e.userChosen || 0 })),
   };
 }
 
@@ -66,7 +66,9 @@ export function discloseRentCard(c, modes = {}) {
   if (cl === "show") lines.client = { mode: cl, lo: c.clientBand[0], hi: c.clientBand[1] };
   if (cl === "yesno") lines.client = { mode: cl, answer: c.top1 <= 50 };
   const e = mode("evidence");
-  if (e === "show") lines.evidence = { mode: e, months: c.evidence.map((x) => [x.month, x.crossChecked, x.clientConfirmed, x.documented]) };
+  // A 5th number per month only when some deposit was counted by the applicant's own choice (older cards have 4).
+  const chosen = c.evidence.some((x) => x.userChosen > 0);
+  if (e === "show") lines.evidence = { mode: e, months: c.evidence.map((x) => [x.month, x.crossChecked, x.clientConfirmed, x.documented, ...(chosen ? [x.userChosen] : [])]) };
   if (e === "yesno") lines.evidence = { mode: e, answer: c.evidence.length > 0 && c.evidence.every((x) => x.crossChecked + x.clientConfirmed > 0) };
   return { k: "rentCard", months: c.months, rent: c.rent, multiple: c.multiple, currency: c.currency, lines };
 }
@@ -111,7 +113,10 @@ export function checkRentCard(d, period = null) {
       out.lines.client = { mode: "show", lo: v.lo, hi: v.hi };
     } else if (key === "evidence") {
       if (!Array.isArray(v.months) || v.months.length !== d.months) return null;
-      if (!v.months.every((r) => Array.isArray(r) && r.length === 4 && ym(r[0]) && r.slice(1).every(int))) return null;
+      // [month, cross-checked, client-confirmed, documented] or, with deposits counted by the applicant's own choice,
+      // [..., userChosen]: every row the same length.
+      const len = v.months[0]?.length;
+      if (![4, 5].includes(len) || !v.months.every((r) => Array.isArray(r) && r.length === len && ym(r[0]) && r.slice(1).every(int))) return null;
       // months unique, in order, and inside the passport's period
       if (!v.months.every((r, i) => i === 0 || r[0] > v.months[i - 1][0])) return null;
       if (period && ym(period.from) && ym(period.to) && !v.months.every((r) => r[0] >= period.from && r[0] <= period.to)) return null;

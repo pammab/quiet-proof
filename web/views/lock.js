@@ -38,6 +38,11 @@ export function mountLockCard(root, { level = 2 } = {}) {
     if (!root.isConnected) return;
     root.innerHTML = `${head}
       <p>${th("Your documents are already only in this browser. With the lock on, they are also **encrypted** here, and opening Quiet Proof asks for your passkey: Windows Hello, Touch ID, your phone or a security key.")}</p>
+      <ul class="lk-benefits">
+        <li>${icon("check")}<span>${th("Your documents are encrypted in this browser.")}</span></li>
+        <li>${icon("check")}<span>${th("Someone using your computer cannot open them.")}</span></li>
+        <li>${icon("check")}<span>${th("Unlock with Windows Hello, Touch ID or your phone — no new password.")}</span></li>
+      </ul>
       <p class="small muted">${WHAT()} ${th("The key is made and kept on this device; nothing is sent anywhere.")}</p>
       ${sup.ok ? (sup.note ? `<p class="small muted">${esc(sup.note)}</p>` : "") : `<p class="state-msg warn">${icon("info")}<span>${esc(sup.reason)} ${th("The app works the same without the lock.")}</span></p>`}
       ${note}

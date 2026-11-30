@@ -1,7 +1,7 @@
 // Checks for industry news (node web/news/test-news.mjs).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { SECTORS, codeSectors, suggestSources, customSource, feedRequests, sourceWords, plannedRequests, needsConsent, relabel, readFeed, mergeItems, addAILabels, filterItems, isStale, labelPrompt } from "./news.js";
+import { SECTORS, codeSectors, suggestSources, customSource, feedRequests, sourceWords, plannedRequests, needsConsent, relabel, readFeed, mergeItems, addAILabels, filterItems, isStale, labelPrompt, monthsAgo, PERIODS } from "./news.js";
 
 const { sources } = JSON.parse(readFileSync(new URL("./sources.json", import.meta.url)));
 // every source: a known kind, https homepage, known sectors, unique id
@@ -67,8 +67,33 @@ assert.equal(all.length, 3); assert.equal(all[0].sourceId, "hn"); assert.deepEqu
 // AI labels: only chosen sectors
 const dropped = addAILabels(all, [{ index: 1, sectors: ["design", "health"] }, { index: 9, sectors: ["design"] }], ["design", "legal", "finance"]);
 assert.equal(dropped, 2); assert.deepEqual(all[0].aiSectors, ["design"]);
-assert.equal(filterItems(all, { sector: "design" }).length, 2);
-assert.equal(filterItems(all, { source: "fedreg" }).length, 1);
+const NOW = Date.parse("2026-11-29T12:00:00Z");
+assert.equal(filterItems(all, { sector: "design" }, NOW).length, 2);
+assert.equal(filterItems(all, { source: "fedreg" }, NOW).length, 1);
+// period: the last 12 months by default, newest first; items without a date only under "All"
+assert.deepEqual([monthsAgo(1, NOW), monthsAgo(3, NOW), monthsAgo(12, NOW), monthsAgo(1, Date.parse("2026-03-31T00:00:00Z"))], ["2026-10-29", "2026-08-29", "2025-11-29", "2026-02-28"]);
+{
+  const it = (id, date) => ({ id, url: `https://x.example/${id}`, title: id, date, sectors: [], aiSectors: [], sourceId: "fedreg" });
+  const list = [it("old", "2025-06-01"), it("aug", "2026-08-15"), it("nodate", null), it("nov", "2026-11-20T08:00:00Z"), it("edge", "2025-11-29"), it("oct", "2026-10-30")];
+  const ids = (o) => filterItems(list, o, NOW).map((x) => x.id);
+  assert.deepEqual(ids({}), ["nov", "oct", "aug", "edge"]);
+  assert.deepEqual(ids({ period: "12m" }), ["nov", "oct", "aug", "edge"]);
+  assert.deepEqual(ids({ period: "3m" }), ["nov", "oct"]);
+  assert.deepEqual(ids({ period: "1m" }), ["nov", "oct"]);
+  assert.deepEqual(ids({ period: "all" }), ["nov", "oct", "aug", "edge", "old", "nodate"]);
+  assert.deepEqual(ids({ period: "bogus" }), ids({}), "an unknown period is the default");
+  assert.deepEqual(Object.keys(PERIODS), ["1m", "3m", "12m", "all"]);
+}
+// the services are asked for recent items, newest first
+{
+  const f = new URL(feedRequests(src("fedreg"), ["finance"], { now: NOW })[0]);
+  assert.equal(f.searchParams.get("order"), "newest");
+  assert.equal(f.searchParams.get("conditions[publication_date][gte]"), "2025-11-29");
+  assert.match(f.searchParams.get("conditions[term]"), /small business tax/);
+  const h = new URL(feedRequests(src("hn"), ["design"], { now: NOW })[0]);
+  assert.ok(h.pathname.endsWith("/search_by_date") && h.searchParams.get("numericFilters") === `created_at_i>${Date.parse("2025-11-29T00:00:00Z") / 1000}`);
+  assert.match(feedRequests(src("gdelt"), ["design"], { now: NOW })[0], /sort=datedesc/);
+}
 const rl = relabel(all, ["legal"]);
 assert.ok(rl.every((x) => !x.sectors.includes("design") && !x.aiSectors.includes("design")));
 assert.match(labelPrompt(all, ["design"]), /Use only these sector ids: design/);

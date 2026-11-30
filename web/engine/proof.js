@@ -4,6 +4,11 @@ import { monthlyIncome, incomeStats } from "./core.js";
 import { normName, codeNameMatch } from "../checks/crosscheck.js";
 
 const COUNTED = new Set(["documented", "cross-checked", "client-confirmed"]);
+/**
+ * Whether a payment counts as income: seen in a bank statement (documented, cross-checked, client-confirmed), or a
+ * deposit the user chose to count (self-reported, userChosen: counted in income, never as stronger evidence).
+ */
+export const countsAsIncome = (p) => COUNTED.has(p?.level) || (p?.level === "self-reported" && p?.userChosen === true);
 const CURRENCY_RE = /^[A-Z]{3}$/;
 export const MAX_RATE = 1e7;       // the viewer page refuses rates at or above this (and more than MAX_CURRENCIES rates)
 export const MAX_CURRENCIES = 10;
@@ -64,8 +69,9 @@ export function clientKeys(payments, knownClients = []) {
 }
 
 /**
- * Compute every claim. Only deposits seen in a bank statement count (documented, cross-checked, client-confirmed);
- * invoices without a deposit (self-reported) are listed but never counted.
+ * Compute every claim. Only deposits seen in a bank statement count (documented, cross-checked, client-confirmed, and
+ * deposits the user chose to count, which stay self-reported: evidence.userChosen); invoices without a deposit
+ * (self-reported) are listed but never counted.
  * @param {object} p
  * @param {object[]} p.payments   from crossCheck()
  * @param {object[]} p.statements statement documents (for the covered months)
@@ -77,10 +83,39 @@ export function clientKeys(payments, knownClients = []) {
  *   conversion table typed by the user: 1 unit of a currency = `rate` units of `base`. Used only when deposits are in
  *   more than one currency; the original amounts are kept and listed.
  */
-export function computeClaims({ payments, statements, months = 6, threshold, rent, rentMultiple = 3, fx = null }) {
-  const covered = coveredMonths(statements).slice(-months);
-  if (covered.length < 1) return { ok: false, reason: `Add bank statements that cover at least ${MIN_DAYS} days of a month.` };
-  const counted = payments.filter((p) => COUNTED.has(p.level) && covered.includes(p.date.slice(0, 7)));
+/**
+ * Strict passport: whether a payment is strong evidence. Cross-checked, client-confirmed or documented, never self-reported
+ * (chosen by the user, an invoice without a deposit, a repaired line not confirmed), and its statement must add up
+ * (arithmetic status "ok": opening + money in − money out = closing).
+ */
+export function isStrong(p, statementStatus = {}) {
+  if (!COUNTED.has(p?.level) || p.userChosen || p.repairPending) return false;
+  return !p.statementId || statementStatus[p.statementId] === "ok";
+}
+/** What a strict passport leaves out, in the given months: counts only (no amounts, no names). */
+export function strictExcluded(payments, months, statementStatus = {}) {
+  const inside = (p) => months.includes(String(p.date).slice(0, 7));
+  const out = { selfReported: 0, unconfirmedRepair: 0, uncheckedStatement: 0 };
+  for (const p of payments.filter(inside)) {
+    if (p.repairPending) out.unconfirmedRepair++;
+    else if (p.level === "self-reported") out.selfReported++;
+    else if (COUNTED.has(p.level) && p.statementId && statementStatus[p.statementId] !== "ok") out.uncheckedStatement++;
+  }
+  return out;
+}
+
+/**
+ * @param {boolean} [p.strict]  strict passport: count only strong deposits (isStrong) and only months covered by
+ *   statements that add up; `statementStatus` = { statementId: "ok" | "mismatch" | "unknown" } (crossCheck().arithmetic).
+ */
+export function computeClaims({ payments, statements, months = 6, threshold, rent, rentMultiple = 3, fx = null, strict = false, statementStatus = {} }) {
+  const all = coveredMonths(statements).slice(-months);
+  const covered = strict ? coveredMonths(statements.filter((s) => statementStatus[s.id] === "ok")).slice(-months) : all;
+  if (covered.length < 1) return { ok: false, reason: strict && all.length
+    ? "A strict passport needs at least one bank statement that adds up (opening balance + money in − money out = closing balance)."
+    : `Add bank statements that cover at least ${MIN_DAYS} days of a month.` };
+  const counted = payments.filter((p) => (strict ? isStrong(p, statementStatus) : countsAsIncome(p)) && covered.includes(p.date.slice(0, 7)));
+  const excluded = strict ? strictExcluded(payments, all, statementStatus) : null;
   const currencies = [...new Set(counted.map((p) => p.currency || "USD"))].sort();
   let currency = currencies[0] || "USD", conv = null;
   if (currencies.length > 1) {
@@ -111,14 +146,17 @@ export function computeClaims({ payments, statements, months = 6, threshold, ren
   const total = totals.reduce((a, b) => a + b, 0);
   const top1 = total ? totals[0] / total : 0, top2 = total ? (totals[0] + (totals[1] || 0)) / total : 0;
 
-  const levels = { documented: 0, "cross-checked": 0, "client-confirmed": 0 };
-  counted.forEach((p) => levels[p.level]++);
-  const selfReported = payments.filter((p) => p.level === "self-reported" && covered.includes(p.date.slice(0, 7))).length;
+  // Deposits counted by the user's own choice are counted apart (userChosen), never as documented or stronger.
+  const levels = { documented: 0, "cross-checked": 0, "client-confirmed": 0, userChosen: 0 };
+  counted.forEach((p) => levels[p.userChosen ? "userChosen" : p.level]++);
+  const selfReported = payments.filter((p) => p.level === "self-reported" && !p.userChosen && !p.repairPending && covered.includes(p.date.slice(0, 7))).length;
+  // Lines whose direction code corrected into money in, not yet confirmed by the person: not counted.
+  const repairPending = payments.filter((p) => p.repairPending && covered.includes(p.date.slice(0, 7))).length;
 
   // Evidence per covered month (counts by level; no amounts, no names): used by the rent check card.
   const evidenceByMonth = covered.map((month) => {
-    const e = { month, "cross-checked": 0, "client-confirmed": 0, documented: 0 };
-    counted.forEach((p) => { if (p.date.slice(0, 7) === month) e[p.level]++; });
+    const e = { month, "cross-checked": 0, "client-confirmed": 0, documented: 0, userChosen: 0 };
+    counted.forEach((p) => { if (p.date.slice(0, 7) === month) e[p.userChosen ? "userChosen" : p.level]++; });
     return e;
   });
 
@@ -131,12 +169,13 @@ export function computeClaims({ payments, statements, months = 6, threshold, ren
   };
   if (rent > 0) claims.rent = { rent: Math.round(rent), ratio: Math.round((avg / rent) * 10) / 10, ratioRaw: avg / rent, multiple: rentMultiple, currency };
   return {
-    ok: true, period: { from: covered[0], to: covered.at(-1), months: covered.length }, series, stats: { ...st, mean: avg }, claims, evidenceByMonth,
+    ok: true, strict: !!strict, ...(excluded ? { excluded } : {}),
+    period: { from: covered[0], to: covered.at(-1), months: covered.length }, series, stats: { ...st, mean: avg }, claims, evidenceByMonth,
     // How amounts in other currencies were converted (null when all deposits are in one currency), and the originals.
     fx: conv ? { base: currency, rates: conv } : null,
     currencies,
     originals: Object.fromEntries(currencies.map((c) => [c, counted.filter((p) => (p.currency || "USD") === c).reduce((a, p) => a + cents(p.amount), 0) / 100])),
-    evidence: { payments: counted.length, ...levels, selfReportedNotCounted: selfReported, statements: statements.length,
+    evidence: { payments: counted.length, ...levels, selfReportedNotCounted: selfReported, repairPending, statements: statements.length,
       clientsConfirmed: new Set(counted.map((p, i) => (p.level === "client-confirmed" ? keys[i] : null)).filter(Boolean)).size },
   };
 }

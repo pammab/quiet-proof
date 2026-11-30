@@ -31,6 +31,10 @@ import { coverLetterPayload, redactedText, caseStudyPayload, unexpectedNumbers, 
   assert.equal(buildCloudPrompt("Do it.", { a: 1 }), 'Do it.\n\nDATA (approved by the user):\n{"a":1}');
   assert.doesNotMatch(evidenceSentence({ crossChecked: 0, documentedOnly: 2 }), /cross-checked/);
   assert.match(evidenceSentence({ crossChecked: 1 }), /1 deposit was cross-checked/);
+  assert.match(evidenceSentence({ crossChecked: 1, userChosen: 2 }), /2 were counted by the applicant's own choice \(not from an invoice match\)/);
+  assert.doesNotMatch(evidenceSentence({ crossChecked: 1 }), /own choice/);
+  assert.equal(coverLetterPayload({ shown: [], evidence: { userChosen: 1 } }).evidence.userChosen, 1);
+  assert.equal(coverLetterPayload({ shown: [], evidence: {} }).evidence.userChosen, 0);
   assert.doesNotMatch(INSTRUCTIONS["cover-letter"]({ evidence: {} }), /cross-checked/);
   assert.equal(claimsBlock({ claims: [{ claim: "Average", value: "Yes" }], period: { from: "2026-01", to: "2026-06" } }), "From my income passport (2026-01 to 2026-06):\n- Average: Yes");
 }

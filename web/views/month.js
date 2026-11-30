@@ -20,7 +20,8 @@ export function mount(root, ctx) {
     const res = lastResult();
     const statements = (ctx.docs || []).filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
     if (!res || !statements.length) { root.innerHTML = ""; return; }
-    const claims = computeClaims({ payments: res.payments, statements, months: 7, fx: getSettings().fx || null });
+    // Strict, like every passport: only deposits backed by statements that add up.
+    const claims = computeClaims({ payments: res.payments, statements, months: 7, fx: getSettings().fx || null, strict: true, statementStatus: Object.fromEntries((res.arithmetic || []).map((a) => [a.docId, a.status])) });
     if (!claims.ok && claims.needsRates) { root.innerHTML = ratesCard(t("Your month"), claims, "ms-card"); return; }
     const s = monthSummary(claims, res.payments, { today: ctx.today || localToday(), statements });
     if (!s) { root.innerHTML = ""; return; }

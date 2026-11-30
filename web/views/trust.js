@@ -18,8 +18,8 @@ export const lead = "Here is what Quiet Proof does, and why you can trust it wit
 const AREA_TILES = () => [
   ["work", "work", "doc", t("Work"), th("Clients, invoices, hours, your inbox and contracts, in one place.")],
   ["prove", "passport", "passport", t("Prove"), th("Your income passport, client confirmations and a private portfolio.")],
-  ["money", "extras", "wallet", t("Money"), th("What is safe to spend, your taxes, reminders and your accountant.")],
-  ["grow", "news", "news", t("News"), th("News for your industry, and finding an accountant (preview).")],
+  ["money", "extras", "wallet", t("Money"), th("What is safe to spend, your taxes, reminders, your accountant, and finding one (preview).")],
+  ["grow", "news", "news", t("News"), th("News for the work you do, from sources you pick.")],
 ];
 const STEPS = () => [
   ["upload", th("Add your statements and invoices")],
@@ -126,7 +126,7 @@ export function render(root, ctx) {
 
   mountLockCard(root.querySelector("#lk-card"), { level: 4 });
   root.querySelector("#wl-sample").onclick = () => openSample(ctx); // the passport's own sample flow
-  root.querySelector("#wl-own").onclick = () => document.getElementById("fab")?.click(); // "Add documents": passport + file picker
+  root.querySelector("#wl-own").onclick = () => document.getElementById("fab")?.click(); // "Add documents": Work → Documents + file picker
   root.querySelector("#trust-start").onclick = root.querySelector("#trust-skip").onclick = () => ctx.go("passport");
   root.querySelector("#trust-log").onclick = () => document.getElementById("log-btn")?.click();
 

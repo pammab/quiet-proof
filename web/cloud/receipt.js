@@ -5,9 +5,10 @@ import { logEvent } from "../privacy-log.js";
 import { buildCloudPrompt } from "./payloads.js";
 import { getSettings } from "../settings.js";
 import { t as tr, th, currentLang } from "../i18n/i18n.js";
-// Only the receipt's frame is translated, and the purpose and facts passed in by callers on screen (their keys are listed in
-// EXTRA in i18n/test-i18n.mjs). The title (also used in the privacy log), the data, the instructions and the request text
-// are shown exactly as they are, and sent as they are.
+// On screen, every line of the receipt is in the person's language: its frame, and the title, purpose and facts passed in by
+// callers (their keys are listed in EXTRA in i18n/test-i18n.mjs). A fact with a value is { k: "Sentence with {holes}",
+// v: { … } } (display only). The data, the instructions and the request text are shown exactly as they are sent, in
+// English; the title stays English in the privacy log.
 
 /** Resolves true (approved) or false (cancelled). */
 export function askApproval({ title, purpose, instructions, payload, facts = [], onDevice = false, deviceOnly = false }) {
@@ -17,7 +18,7 @@ export function askApproval({ title, purpose, instructions, payload, facts = [],
     d.setAttribute("aria-labelledby", "rc-title");
     d.innerHTML = `
       <form method="dialog">
-        <div class="rc-head">${icon(onDevice ? "lock" : "cloud", "icon lg")}<div><h2 id="rc-title">${esc(title)}</h2>
+        <div class="rc-head">${icon(onDevice ? "lock" : "cloud", "icon lg")}<div><h2 id="rc-title">${esc(tr(title))}</h2>
           <p class="small muted">${deviceOnly ? th("Privacy receipt · runs on this device only") : th("Privacy receipt · nothing has been sent yet")}</p></div></div>
         ${deviceOnly ? `<p class="state-msg ok small">${icon("lock")}<span>${th("**Written on this device only.** Cloud AI is off in Profile & settings, so this data never leaves this device. If private AI cannot write it, nothing is sent.")}</span></p>`
           : onDevice ? `<p class="state-msg ok small">${icon("lock")}<span>${th("**Private AI is ready, so this is written on this device first.** Only if it cannot run here does this exact data go to cloud AI. The result shows where it ran.")}</span></p>` : ""}
@@ -28,7 +29,7 @@ export function askApproval({ title, purpose, instructions, payload, facts = [],
           <pre class="rc-json rc-plain" tabindex="0">${esc(payload.visibleText)}</pre></details>` : ""}
         <details class="small"><summary>${deviceOnly ? th("The exact text private AI receives (instructions + this data)") : th("The exact request text (instructions + this data)")}</summary><pre class="rc-json" tabindex="0">${esc(buildCloudPrompt(instructions, payload))}</pre></details>
         <ul class="rc-facts small">
-          ${facts.map((f) => `<li>${icon("lock")}<span>${esc(tr(f))}</span></li>`).join("")}
+          ${facts.map((f) => `<li>${icon("lock")}<span>${esc(typeof f === "string" ? tr(f) : tr(f.k, f.v))}</span></li>`).join("")}
           <li>${icon("info")}<span>${th("Your documents stay on this device: this request uses only the data above.")}</span></li>
           <li>${icon("log")}<span>${deviceOnly ? th("The on-device run is listed in your privacy log; nothing is sent.") : th("The request is listed in your privacy log with this same data.")}</span></li>
         </ul>

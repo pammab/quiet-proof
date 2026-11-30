@@ -154,12 +154,14 @@ export async function turnOff() {
 
 /**
  * Last resort when both the passkey and the recovery code are lost: delete everything Quiet Proof keeps in this browser
- * (documents, work samples, settings, the passport signing key and the lock).
+ * (documents, work samples, settings, the passport signing key and the lock). `keep`: localStorage keys to leave (the
+ * "Reset demo" button keeps the language and the theme).
  */
-export async function eraseLocalData() {
+export async function eraseLocalData({ keep = [] } = {}) {
   setSetting("appLock", null); // first: a later settings write would put the old settings back
   for (const db of ["quietproof", "quietproof-portfolio", "quietproof-keys"]) await new Promise((r) => { try { const q = indexedDB.deleteDatabase(db); q.onsuccess = q.onerror = q.onblocked = () => r(); } catch { r(); } });
-  try { for (const k of Object.keys(localStorage)) if (k.startsWith("quietproof")) localStorage.removeItem(k); } catch { /* ignore */ }
+  try { for (const k of Object.keys(localStorage)) if (k.startsWith("quietproof") && !keep.includes(k)) localStorage.removeItem(k); } catch { /* ignore */ }
+  try { sessionStorage.removeItem("quietproof.reviewer"); } catch { /* ignore */ } // the name typed in a review room
   resetSettings(); // the in-memory copy must not be written back
 }
 

@@ -4,6 +4,7 @@ import { esc, badge, money, icon, mark, snackbar } from "../ui.js";
 import { computeClaims, discloseClaim, claimText, DISCLOSURE } from "../engine/proof.js";
 import { rentCard, discloseRentCard, checkRentCard, LINES as RC_LINES, LINE_MODES as RC_MODES } from "../engine/rentcard.js";
 import { rentCardHTML } from "../passport/rentcard-view.js";
+import { claimInfo } from "../passport/claim-info.js";
 import { TEMPLATES, byId, applyTemplate } from "../passport/templates.js";
 import { allPieces, onPiecesChange } from "../portfolio/store.js";
 import { onChecks, lastResult } from "./checks.js";
@@ -96,7 +97,9 @@ export function mount(root, ctx) {
     const statements = (ctx.docs || []).filter((d) => d.kind === "statement" && ["green", "yellow"].includes(d.status) && d.data);
     if (!res || !statements.length) { card.hidden = true; current = null; return; }
     card.hidden = false;
-    current = computeClaims({ payments: res.payments, statements, months: opts.months, rent: Number(opts.rent) || 0, threshold: Number(opts.threshold) || 0, rentMultiple: sharingDefaults().rentMultiple, fx: getSettings().fx || null });
+    const statementStatus = Object.fromEntries((res.arithmetic || []).map((a) => [a.docId, a.status]));
+    // Every passport is strict: only deposits backed by bank statements that add up (engine/proof.js isStrong).
+    current = computeClaims({ strict: true, statementStatus, payments: res.payments, statements, months: opts.months, rent: Number(opts.rent) || 0, threshold: Number(opts.threshold) || 0, rentMultiple: sharingDefaults().rentMultiple, fx: getSettings().fx || null });
     currencies = current.currencies || []; // the currencies of the deposits IN this period
     const cur = current.ok ? current.claims.average.currency : (getSettings().fx?.base || "");
     root.querySelectorAll(".pp-cur").forEach((el) => (el.textContent = cur ? ` (${cur})` : ""));
@@ -122,30 +125,40 @@ export function mount(root, ctx) {
     const focusId = document.activeElement?.id;
     if (!current.ok) { body.innerHTML = `<p class="state-msg warn">${esc(current.reason)}</p>${fxSection()}`; return; }
     const c = current.claims, ev = current.evidence;
+    // Each claim is two rows: (1) the claim with the owner-only detail | the segmented buttons; (2) one cell across both
+    // columns: what the viewer sees, and one plain line on what that result means (claim-info.js "Detail").
+    const sees = (k, html, means) => `<tr class="pp-sees-row" data-sees="${k}"><td colspan="2" class="pp-sees" id="pp-sees-${k}">
+        <span class="pp-sees-label">${th("What the viewer sees:")}</span> ${html}${means ? `<span class="pp-means">${means}</span>` : ""}</td></tr>`;
     const rows = CLAIMS.map(([k]) => {
       const claim = c[k], name = claimName(k);
-      if (!claim) return `<tr><th scope="row">${esc(name)}</th><td colspan="2" class="small muted">${th("Type your monthly rent above to add this claim.")}</td></tr>`;
+      if (!claim) return `<tr class="pp-claim-row"><th scope="row">${esc(name)}</th><td class="small muted">${th("Type your monthly rent above to add this claim.")}</td></tr>
+        ${sees(k, `<span class="small muted">${th("Not shared")}</span>`, th("The viewer does not see this line."))}`;
       const rc = opts.rentCard ? rcClaim() : null;
       if (rc && CARD_COVERS.includes(k)) {
         const line = rc.lines[k === "rent" ? "ratio" : "client"];
-        return `<tr><th scope="row">${esc(name)}</th><td colspan="2" class="small muted">${line
+        return `<tr class="pp-claim-row"><th scope="row">${esc(name)}</th><td class="small muted">${line
           ? th("Shown in the rent check card below (with its own rounding), so it is not repeated.")
-          : th("Not shared: the rent check card replaces this line, and its matching line is hidden or has nothing to show.")}</td></tr>`;
+          : th("Not shared: the rent check card replaces this line, and its matching line is hidden or has nothing to show.")}</td></tr>
+          ${sees(k, line ? `<span class="small muted">${th("The rent check card below")}</span>` : `<span class="small muted">${th("Not shared")}</span>`, "")}`;
       }
       // What the viewer sees, in the language in use (the viewer page shows it in the viewer's own language).
-      const shown = claimText(discloseClaim(k, claim, opts.modes[k], { at: Number(opts.avgAt) || 0, step: sharingDefaults().rangeStep }), { t: tr, locale: locale() });
+      const d = discloseClaim(k, claim, opts.modes[k], { at: Number(opts.avgAt) || 0, step: sharingDefaults().rangeStep });
+      const shown = claimText(d, { t: tr, locale: locale() });
       const atInput = k === "average" && opts.modes[k] === "yesno"
         ? `<label class="small pp-at">${th("Amount to ask about")} <input id="pp-at" type="number" min="0" step="100" inputmode="decimal" value="${esc(opts.avgAt || discloseClaim(k, claim, "yesno").at)}"></label>` : "";
-      return `<tr><th scope="row">${esc(name)}<div class="how">${th("{text} (only you see this)", { text: exactText(k, claim) })}</div></th>
-        <td><fieldset class="seg"><legend>${th("What to share for: {name}", { name })}</legend>${DISCLOSURE[k].map((m) => `<label><input type="radio" name="pp-mode-${k}" id="pp-mode-${k}-${m}" value="${m}" data-claim="${k}" ${opts.modes[k] === m ? "checked" : ""}>${icon("check")}${modeLabel(m)}</label>`).join("")}</fieldset>${atInput}</td>
-        <td>${shown ? `<span class="small muted">${esc(shown.label)}:</span> <b>${esc(shown.value)}</b>` : `<span class="small muted">${th("Not shared")}</span>`}</td></tr>`;
+      const means = shown ? meansLine(d) : opts.modes[k] === "hide" ? th("The viewer does not see this line.") : th("Nothing to show yet, so this line is left out.");
+      return `<tr class="pp-claim-row"><th scope="row">${esc(name)}<div class="how">${th("{text} (only you see this)", { text: exactText(k, claim) })}</div></th>
+        <td><fieldset class="seg"><legend>${th("What to share for: {name}", { name })}</legend>${DISCLOSURE[k].map((m) => `<label><input type="radio" name="pp-mode-${k}" id="pp-mode-${k}-${m}" value="${m}" data-claim="${k}" ${opts.modes[k] === m ? "checked" : ""}>${icon("check")}${modeLabel(m)}</label>`).join("")}</fieldset>${atInput}</td></tr>
+        ${sees(k, shown ? `<span class="pp-sees-text">${esc(shown.label)}: <b>${esc(shown.value)}</b></span>` : `<span class="small muted">${th("Not shared")}</span>`, means)}`;
     }).join("");
     const shared = (getSettings().sharedPassports || []).slice().reverse();
     body.innerHTML = `
+      ${strictLine()}
       <p class="small">${periodLine(current.period)}
         ${countedLine(ev)}
-        ${ev.selfReportedNotCounted ? (ev.selfReportedNotCounted === 1 ? th("1 invoice without a deposit is not counted.") : th("{n} invoices without a deposit are not counted.", { n: ev.selfReportedNotCounted })) : ""}</p>
-      <div class="table-wrap"><table class="pp"><thead><tr><th scope="col">${th("Claim")}</th><th scope="col">${th("Share as")}</th><th scope="col">${th("What the viewer sees")}</th></tr></thead><tbody>${rows}</tbody></table></div>
+        ${ev.selfReportedNotCounted ? (ev.selfReportedNotCounted === 1 ? th("1 invoice without a deposit is not counted.") : th("{n} invoices without a deposit are not counted.", { n: ev.selfReportedNotCounted })) : ""}
+        ${ev.repairPending ? (ev.repairPending === 1 ? th("1 deposit whose direction was corrected by code is not counted until you confirm it under Payments.") : th("{n} deposits whose direction was corrected by code are not counted until you confirm them under Payments.", { n: ev.repairPending })) : ""}</p>
+      <div class="table-wrap"><table class="pp"><thead><tr><th scope="col">${th("Claim")}</th><th scope="col">${th("Share as")}</th></tr></thead><tbody>${rows}</tbody></table></div>
       ${rentCardSection()}
       ${fxSection()}
       <div class="pp-form">
@@ -193,7 +206,7 @@ export function mount(root, ctx) {
       ${opts.rentCard ? `<div class="pp-rc-grid">
         <div class="pp-rc-modes">${RC_LINES.map((l) => `<div class="pp-rc-line"><span class="pp-rc-name" aria-hidden="true">${esc(rcLabel(l))}</span><fieldset class="seg"><legend>${esc(rcLabel(l))}</legend>${RC_MODES[l].map((m) => `<label><input type="radio" name="pp-rc-${l}" id="pp-rc-${l}-${m}" value="${m}" data-rc="${l}" ${(opts.rcModes[l] || "show") === m ? "checked" : ""}>${icon("check")}${rcModeLabel(m)}</label>`).join("")}</fieldset></div>`).join("")}
           <p class="small muted">${th("Never shared: transactions, client names, expenses, balances, account numbers.")}</p></div>
-        <div class="pp-rc-preview"><p class="small muted">${th("Preview: exactly what the landlord sees")}</p>${clean ? rentCardHTML(clean, { period: current.period, level: 4, idSuffix: "-preview" }) : ""}</div>
+        <div class="pp-rc-preview"><p class="small muted">${th("Preview: exactly what the landlord sees")}</p>${clean ? rentCardHTML(clean, { strict: true, period: current.period, level: 4, idSuffix: "-preview" }) : ""}</div>
       </div>` : ""}
     </div>`;
   }
@@ -365,7 +378,8 @@ export function mount(root, ctx) {
     }
   }
 
-  async function create() {
+  /** The claims a link would sign for the current choices. */
+  function currentClaims() {
     const c = current.claims;
     const rc = opts.rentCard ? rcClaim() : null;
     // With the rent check card, the card answers the rent and largest-client questions (with its own rounding and band):
@@ -373,6 +387,25 @@ export function mount(root, ctx) {
     const claims = CLAIMS.filter(([k]) => !(rc && CARD_COVERS.includes(k)))
       .map(([k]) => discloseClaim(k, c[k], opts.modes[k], { at: Number(opts.avgAt) || 0, step: sharingDefaults().rangeStep })).filter(Boolean);
     if (rc) claims.push(rc);
+    return claims;
+  }
+  const evidenceOf = (ev) => ({ statements: ev.statements, payments: ev.payments, crossChecked: ev["cross-checked"], clientConfirmed: ev["client-confirmed"], documented: ev.documented, userChosen: ev.userChosen || 0, clientsConfirmed: ev.clientsConfirmed });
+  /** Fingerprint of what a link signs for these choices (claims, period, name, evidence): the cover letter names a link only when it matches. */
+  const strictOf = () => ({ strict: !!current.strict, ...(current.strict ? { excluded: current.excluded } : {}) });
+  const choicesHash = () => (current?.ok ? claimsHash({ claims: currentClaims(), period: current.period, name: opts.showName ? shortName(ctx.profile.name) : null, evidence: evidenceOf(current.evidence), ...strictOf() }) : null);
+  /** Owner only, at the top of the builder: self-reported items are never included; what was left out and how to bring it in. */
+  function strictLine() {
+    const x = current.excluded, parts = [
+      x.selfReported && (x.selfReported === 1 ? tr("1 self-reported item") : tr("{n} self-reported items", { n: x.selfReported })),
+      x.unconfirmedRepair && (x.unconfirmedRepair === 1 ? tr("1 line whose direction code corrected") : tr("{n} lines whose direction code corrected", { n: x.unconfirmedRepair })),
+      x.uncheckedStatement && (x.uncheckedStatement === 1 ? tr("1 deposit from a statement that does not add up") : tr("{n} deposits from statements that do not add up", { n: x.uncheckedStatement }))].filter(Boolean);
+    const n = x.selfReported + x.unconfirmedRepair + x.uncheckedStatement, list = parts.join(currentLang() === "zh" ? "、" : "; ");
+    return `<div class="pp-strict-box" id="pp-strict-left" role="note">${icon("shield")}<div><b>${!n ? th("Your passport does not include self-reported items (nothing left out).")
+      : n === 1 ? th("Your passport does not include self-reported items (1 left out: {list}).", { list }) : th("Your passport does not include self-reported items ({n} left out: {list}).", { n, list })}</b>
+      ${n ? `<span class="small">${th("To bring them in: confirm a corrected line under Payments, ask a client to confirm a payment, or add a statement that adds up.")}</span>` : ""}</div></div>`;
+  }
+  async function create() {
+    const claims = currentClaims();
     if (!claims.length) { root.querySelector("#pp-result").innerHTML = `<p class="state-msg warn">${th("Choose at least one claim to share.")}</p>`; return; }
     const iat = localToday(), exp = addDays(iat, opts.days), id = newId(), ev = current.evidence;
     // Several currencies: the conversion rule (rates typed by the user, with date and source) is signed with the claims.
@@ -381,7 +414,9 @@ export function mount(root, ctx) {
     const passport = {
       v: 1, id, iat, exp, name: opts.showName ? shortName(ctx.profile.name) : null,
       period: current.period, claims, revocable: !!opts.revocable, ...(fxRule ? { fx: fxRule } : {}),
-      evidence: { statements: ev.statements, payments: ev.payments, crossChecked: ev["cross-checked"], clientConfirmed: ev["client-confirmed"], documented: ev.documented, clientsConfirmed: ev.clientsConfirmed },
+      // userChosen: deposits counted by the applicant's own choice (self-reported). Signed with the rest; older links
+      // have no such field and read as 0.
+      evidence: evidenceOf(ev), ...strictOf(),
     };
     // Register for revoking BEFORE signing: if that fails (offline), the link is signed as not revocable, so the viewer
     // page never looks for a record that does not exist.
@@ -403,7 +438,8 @@ export function mount(root, ctx) {
     const base = new URL("verify.html", location.href);
     if (cloudMode === "mock") base.search = "?mock=1";
     const link = `${base.href}#${fragment}`;
-    setSetting("sharedPassports", [...(getSettings().sharedPassports || []), { id, iat, exp, link, fingerprint, revocable, oneTime: passport.oneTime, for: label || null,
+    const hash = claimsHash({ claims: passport.claims, period: passport.period, name: passport.name, evidence: passport.evidence, ...strictOf() });
+    setSetting("sharedPassports", [...(getSettings().sharedPassports || []), { id, iat, exp, link, fingerprint, revocable, oneTime: passport.oneTime, for: label || null, claimsHash: hash,
       ...(fxRule ? { proofs: current.fx.rates.map((r) => getSettings().fx?.rates?.[r.currency]?.proof?.id).filter(Boolean) } : {}) }]);
     paint();
     root.querySelector("#pp-result").innerHTML = `
@@ -421,6 +457,7 @@ export function mount(root, ctx) {
       try { await navigator.clipboard.writeText(link); snackbar(tr("Link copied")); } catch { root.querySelector("#pp-link-text").select(); }
     };
     root.querySelector("#pp-result .pp-share")?.scrollIntoView({ block: "nearest" });
+    changeFns.forEach((fn) => fn()); // the cover letter can now name this link
   }
 
   // Any change after picking a preset keeps the preset's name but marks it "edited by you".
@@ -589,11 +626,17 @@ export function mount(root, ctx) {
       shown.push({ label: "Currencies", value: `amounts converted to ${current.fx.base}: ${current.fx.rates.map((r) => `1 ${r.currency} = ${r.rate} ${current.fx.base}${r.date ? ` (${r.date})` : ""}, ${how(r)}`).join("; ")}` });
     }
     return { name: opts.showName ? shortName(ctx.profile.name) : null, period: current.period, shown,
-      evidence: { statements: ev.statements, payments: ev.payments, crossChecked: ev["cross-checked"], clientConfirmed: ev["client-confirmed"], documented: ev.documented } };
+      evidence: { statements: ev.statements, payments: ev.payments, crossChecked: ev["cross-checked"], clientConfirmed: ev["client-confirmed"], documented: ev.documented, userChosen: ev.userChosen || 0 } };
   };
-  return { refresh: compute, snapshot, onChange: (fn) => { changeFns.push(fn); } };
+  return { refresh: compute, snapshot, choicesHash, onChange: (fn) => { changeFns.push(fn); } };
 }
 
+/** One plain line on what a shared result means: the "Detail" line of the viewer's ⓘ (claim-info.js), without its label. */
+function meansLine(d) {
+  const line = claimInfo(d).lines[1] || "";
+  const text = line.replace(/^\s*<b>[^<]*<\/b>\s*/, "");
+  return text ? text.charAt(0).toLocaleUpperCase(locale()) + text.slice(1) : "";
+}
 function exactText(k, c) {
   if (k === "average") return tr("{amount} per month", { amount: money(c.value, c.currency) });
   if (k === "monthsAbove") return tr("{above} of {of} months at least {amount}", { above: c.above, of: c.of, amount: money(c.threshold, c.currency) });
@@ -614,7 +657,17 @@ function countedLine(ev) {
   const deposits = ev.payments === 1 ? tr("1 deposit") : tr("{n} deposits", { n: ev.payments });
   const levels = [ev["cross-checked"] === 1 ? tr("1 cross-checked") : tr("{n} cross-checked", { n: ev["cross-checked"] }),
     ev["client-confirmed"] === 1 ? tr("1 client-confirmed") : tr("{n} client-confirmed", { n: ev["client-confirmed"] }),
-    ev.documented === 1 ? tr("1 documented") : tr("{n} documented", { n: ev.documented })].join(", ");
+    ev.documented === 1 ? tr("1 documented") : tr("{n} documented", { n: ev.documented }),
+    ...(ev.userChosen ? [ev.userChosen === 1 ? tr("1 by your own choice") : tr("{n} by your own choice", { n: ev.userChosen })] : [])].join(", ");
   return th("Counted: {deposits} ({levels}).", { deposits, levels });
+}
+/** A short fingerprint of a signed payload part (cyrb53 of its JSON): the same choices give the same text. Not a security check. */
+export function claimsHash(x) {
+  const str = JSON.stringify(x);
+  let h1 = 0xdeadbeef, h2 = 0x41c6ce57;
+  for (let i = 0; i < str.length; i++) { const ch = str.charCodeAt(i); h1 = Math.imul(h1 ^ ch, 2654435761); h2 = Math.imul(h2 ^ ch, 1597334677); }
+  h1 = Math.imul(h1 ^ (h1 >>> 16), 2246822507) ^ Math.imul(h2 ^ (h2 >>> 13), 3266489909);
+  h2 = Math.imul(h2 ^ (h2 >>> 16), 2246822507) ^ Math.imul(h1 ^ (h1 >>> 13), 3266489909);
+  return (4294967296 * (2097151 & h2) + (h1 >>> 0)).toString(36);
 }
 const shortName = (n) => { const [a, b] = String(n || "").split(" "); return b ? `${a} ${b[0]}.` : a; };

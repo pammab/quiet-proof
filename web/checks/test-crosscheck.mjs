@@ -134,8 +134,45 @@ const m2 = st("m2", [L("2026-02-01", "NORTHWIND LTD WIRE", 2400), L("2026-02-10"
 assert.ok((await crossCheck([m1, m2], { today: "2026-05-01" })).payments.some((p) => p.description === "NORTHWIND LTD WIRE"));
 // "Count as income" override
 const r12 = await crossCheck([chk, sav], { today: "2026-05-01", countAsIncome: ["chk:0"] });
-assert.ok(r12.payments.some((p) => p.description === "TRANSFER FROM SAVINGS"));
+{
+  const chosen = r12.payments.find((p) => p.description === "TRANSFER FROM SAVINGS");
+  assert.ok(chosen, "counted");
+  assert.strictEqual(chosen.level, "self-reported", "a deposit counted by choice is self-reported, not documented");
+  assert.strictEqual(chosen.userChosen, true);
+  assert.match(chosen.how, /You chose to count it as income, so it is self-reported/);
+  assert.strictEqual(r12.counts.documented, r12.payments.filter((p) => p.level === "documented").length);
+  // undone: back under "not counted"; and a key that was never excluded changes nothing
+  const r12b = await crossCheck([chk, sav], { today: "2026-05-01" });
+  assert.ok(!r12b.payments.some((p) => p.description === "TRANSFER FROM SAVINGS") && r12b.notCounted.some((n) => n.key === "chk:0"));
+  const other = r12b.payments.find((p) => p.key.includes(":") && !p.key.startsWith("inv:"));
+  if (other) {
+    const r12c = await crossCheck([chk, sav], { today: "2026-05-01", countAsIncome: [other.key] });
+    const same = r12c.payments.find((p) => p.key === other.key);
+    assert.strictEqual(same.level, other.level); assert.ok(!same.userChosen);
+  }
+}
 assert.ok(r12.notCounted.every((n) => n.key));
+// A line whose direction code corrected into money in: self-reported and not counted until confirmed, then documented
+{
+  const { computeClaims } = await import("../engine/proof.js");
+  const fixd = st("fx", [L("2026-03-02", "CLIENT ONE", 1000), { ...L("2026-03-10", "MYSTERY CREDIT", 900), repaired: true }, { ...L("2026-03-12", "RENT", 500, "debit"), repaired: true }], null, null);
+  fixd.data.period = { from: "2026-03-01", to: "2026-03-31" };
+  const a = await crossCheck([fixd], { today: "2026-05-01" });
+  const p = a.payments.find((x) => x.description === "MYSTERY CREDIT");
+  assert.ok(p.level === "self-reported" && p.repaired && p.repairPending && !p.userChosen);
+  assert.match(p.how, /corrected by code .* not counted as income until you confirm it/);
+  assert.ok(!a.payments.some((x) => x.description === "RENT"), "a line flipped into a debit has no income effect");
+  const ca = computeClaims({ payments: a.payments, statements: [fixd] });
+  assert.ok(ca.claims.average.value === 1000 && ca.evidence.repairPending === 1 && ca.evidence.selfReportedNotCounted === 0 && ca.evidence.userChosen === 0, "not counted until confirmed");
+  const b = await crossCheck([fixd], { today: "2026-05-01", confirmedRepairs: [p.key] });
+  const q = b.payments.find((x) => x.key === p.key);
+  assert.ok(q.level === "documented" && q.repaired && !q.repairPending);
+  assert.match(q.how, /confirmed by you/);
+  assert.equal(computeClaims({ payments: b.payments, statements: [fixd] }).claims.average.value, 1900);
+  // counting it "as income" by choice does not get round the confirmation
+  const c = await crossCheck([fixd], { today: "2026-05-01", countAsIncome: [p.key] });
+  assert.ok(c.payments.find((x) => x.key === p.key).repairPending);
+}
 // Short statements from two accounts sharing one same-day line are not copies
 assert.strictEqual(collectLines([st("p", [L("2026-03-01", "CLIENT X", 200), L("2026-03-02", "A", 5, "debit")], null, null), st("q", [L("2026-03-01", "CLIENT X", 200), L("2026-03-03", "B", 7)], null, null)]).lines.length, 4);
 // Name questions are capped per run
