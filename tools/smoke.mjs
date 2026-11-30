@@ -52,12 +52,16 @@ const results = [];
 for (const page of pages) {
   const ctx = await browser.newContext({ viewport: { width: Number(args.width || 1280), height: 860 }, deviceScaleFactor: 1, colorScheme: args.theme === "dark" ? "dark" : "light" });
   const tab = await ctx.newPage();
+  // Pages can tell they run under this check (the app hides its one-time passkey nudge except on its own screen).
+  await tab.addInitScript(() => { window.__smoke = true; });
   const errors = [], warnings = [];
   // With --mock 0 in a sandbox the blocked CDN request is expected: keep it as a warning, not an error.
   const expectedNetErr = (t) => (args.mock === "0" || args.offline) && /Failed to load resource: net::ERR_(TUNNEL|NAME|INTERNET|CONNECTION|PROXY)/.test(t);
   tab.on("console", (m) => { if (m.type() === "error" && !expectedNetErr(m.text())) errors.push(m.text());
     else if (m.type() === "error") warnings.push(m.text()); else if (m.type() === "warning") warnings.push(m.text()); });
   tab.on("pageerror", (e) => errors.push("pageerror: " + e.message));
+  // Files a page offers as a download (the viewer's "Save as PDF") are kept next to the screenshots.
+  tab.on("download", (d) => { d.saveAs(join(out, d.suggestedFilename())).catch((e) => warnings.push("download: " + e.message)); });
   const url = `${base}/${page}?mock=${args.mock ?? "1"}${extraQuery ? "&" + extraQuery : ""}`;
   const shots = [];
   try {
@@ -86,8 +90,12 @@ for (const page of pages) {
     for (let i = 0; i < screens.length; i++) {
       await tab.evaluate(async (i) => { await window.__smokeScreens[i].show(); }, i);
       await tab.waitForTimeout(400);
+      // A screen may reload the page (the app's "Reset demo"): wait until the new page is ready before the screenshot.
+      await tab.waitForLoadState("load").catch(() => {});
+      await tab.waitForFunction(() => window.__smokeReady === true, null, { timeout: 8000 }).catch(() => {});
       const name = `${slug}-${screens[i].replace(/[^a-z0-9-]+/gi, "-").toLowerCase()}.png`;
-      await tab.screenshot({ path: join(out, name), fullPage: true });
+      const fullPage = !(await tab.evaluate(() => !!window.__smokeViewportShot).catch(() => false));
+      await tab.screenshot({ path: join(out, name), fullPage });
       shots.push(name);
     }
   } catch (e) {
