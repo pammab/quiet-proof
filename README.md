@@ -1,6 +1,6 @@
 # Quiet Proof
 
-**Prove your income and your work without handing over your documents.**
+**Prove your income and portfolio. Organize your work and money. Keep it private.**
 
 Freelancers are asked for bank statements to rent a flat, get a loan or win a client. Those statements show every
 purchase, every client and every balance. Quiet Proof reads them **on your own device** with Gemini Nano, cross-checks
@@ -9,7 +9,7 @@ choose ("average monthly income", "months above $2,500") and how strong each one
 computer.
 
 Built for #BuildHybridAI 2026 with **Firebase AI Logic hybrid inference** (web, Chrome).
-Try it: **[hosted URL — to be added]** · without Gemini Nano: add `?mock=1` (simulated answers, fictional data).
+Try it: **https://quiet-proof.web.app** · without Gemini Nano: add `?mock=1` (simulated answers, fictional data).
 
 > Education only, not tax, legal or financial advice. Quiet Proof is not a bank and does not verify identities.
 
@@ -67,6 +67,19 @@ All AI goes through one module, [`web/ai.js`](web/ai.js):
 
 The Firebase app, App Check (reCAPTCHA Enterprise) and the SDK version are in [`web/firebase-app.js`](web/firebase-app.js)
 and [`web/firebase-version.js`](web/firebase-version.js). The cloud model is set in [`web/ai-config.js`](web/ai-config.js).
+
+## How to monetize it
+
+Quiet Proof costs almost nothing to run: the private AI is Gemini Nano in the user's own browser, so reading documents
+has no per-call cost, and Firestore only holds small records (link revocation, confirmations, encrypted relays).
+
+- **Free for freelancers and for the people who view a proof.** The more passports are shared, the more verifiers see them.
+- **Verifiers pay for volume** — landlords, lenders, HR teams and embassies' agents: bulk income requests, a dashboard
+  of answered requests, and a team account.
+- **Pro extras (optional subscription)** — the accountant pack and review rooms with longer life, more invoice and
+  statement templates, longer-lived and branded passport links.
+- **Accountant hub** — a network of verified accountants: a fee per completed review, with payment held until the
+  review is done (today a clearly labelled preview in the app).
 
 ## Run locally
 

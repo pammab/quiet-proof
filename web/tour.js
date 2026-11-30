@@ -1,17 +1,25 @@
 // Guided demo for screen recordings (?tour=1). Loaded by app.js only when the URL asks for it, so normal visits never
-// run this file. The presenter presses → (or PageDown, Space) to run the next scene and ← to run the previous one again;
-// H shows a small presenter HUD, C a caption bar. Each scene drives the app's own buttons, with gentle scrolling and short
-// pauses, so the recording looks like a person using it. Works with real Gemini Nano and with ?mock=1.
-//   ?tour=1&fresh=1     Reset demo first (keeps language and theme), then reload into ?tour=1.
-//   ?tour=1&tourauto=1  Run every scene in a row with short pauses (a dry run; also used by the smoke check).
+// run this file. It follows the approved narration (tour-lines.js): one step per narration line, 11 in all (1 opening;
+// 2a–2d the four areas; 3 private and hybrid; the bridge; 4 documents; 5 passport; 6 phone and language; 7 why trust + end
+// card). Each step drives the app's own buttons, with gentle scrolling, timed to the words of its line.
+//   Manual:   → (or PageDown, Space) runs the next step, ← runs the previous one again; H presenter HUD, C caption.
+//             Without a voice, a step is paced for its line read at about 15 characters a second.
+//   ?tour=1&autoplay=1  Hands-free: a start overlay picks the voice (ElevenLabs, MP3 files, browser voice; tour-voice.js),
+//             ▶ Play shows a 3-2-1 countdown, then every line plays with its actions; the next starts when both ended
+//             (+0.5 s). Esc stops. The end card stays, and "Done — stop recording" shows for 2 s.
+//   ?tour=1&fresh=1     Reset demo first (keeps language, theme and the tour's voice settings), then reload without it.
+//   ?tour=1&tourauto=1  Run every step in a row with short pauses (a dry run; also used by the smoke check). With
+//             &autoplay=1 and ?mock=1 the whole autoplay runs with the silent test voice (no ElevenLabs).
 //   ?tour=1&cursor=0    No fake cursor dot.
 // Presenter-only text here stays English (it is never shown to the person using the app).
 import { logo } from "./icons.js";
 import { t, useLang, currentLang } from "./i18n/i18n.js";
 import { docsList } from "./views/documents.js";
+import { LINES, fracOf, estimate } from "./tour-lines.js";
 
 const params = new URLSearchParams(location.search);
 const AUTO = params.get("tourauto") === "1";
+const AUTOPLAY = params.get("autoplay") === "1";
 const FAST = AUTO || !!window.__smoke; // short pauses for the automated runs
 const SPEED = FAST ? 0.12 : 1;
 const reduced = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -68,13 +76,26 @@ dialog.tour-end::backdrop { background: var(--surface); }
   dialog.tour-end[open] .tour-end-in > :nth-child(2) { animation-delay: .15s; }
   dialog.tour-end[open] .tour-end-in > :nth-child(3) { animation-delay: .3s; }
   @keyframes tour-rise { from { opacity: 0; transform: translateY(12px); } }
-}`;
+}
+.tour-count { left: 50%; top: 50%; transform: translate(-50%, -50%); width: 120px; height: 120px; border-radius: 50%; pointer-events: none;
+  display: grid; place-items: center; background: color-mix(in srgb, var(--inverse-surface) 80%, transparent); color: var(--inverse-on-surface);
+  font: 600 56px/1 var(--font, system-ui); box-shadow: var(--shadow-2); transition: opacity .45s ease; }
+.tour-count.out { opacity: 0; }
+.tour-done { left: 50%; bottom: 20px; transform: translateX(-50%); padding: 6px 14px; border-radius: var(--r-full, 999px); pointer-events: none;
+  background: var(--inverse-surface); color: var(--inverse-on-surface); font: 500 12px/16px var(--font, system-ui); opacity: .9; }`;
 
-const SCENES = [
-  ["Welcome", welcome], ["Private AI", privateAI], ["Documents", documents], ["Passport", passport],
-  ["Cover letter", coverLetter], ["Money & Work", moneyWork], ["Phone & language", phoneLang], ["Privacy log", privacyLog],
-];
-
+// One step per narration line (tour-lines.js). `prep` runs before the line's voice starts in autoplay (a wait that should
+// not happen while the narrator talks); in manual mode it runs first too.
+const RUN = {
+  "1": opening,
+  "2a": areas(["work", "documents", "clients", "invoices", "time"]),
+  "2b": areas(["passport", "portfolio", "confirmations"]),
+  "2c": areas(["extras", "money-taxes", "money-reminders", "money-accountant", "marketplace"]),
+  "2d": areas(["news"]),
+  "3": privateHybrid, bridge, "4": documents, "5": passport, "6": phoneLang, "7": whyTrust,
+};
+const PREP = { "4": documentsReady };
+const STEPS = LINES.map((l) => ({ ...l, run: RUN[l.id], prep: PREP[l.id] }));
 let app = null; // { ctx, show, openLog, repaintAll } from app.js
 let at = 0; // the last scene started (0: none yet)
 let token = null; // the running scene's token ({ dead }); null when idle
@@ -83,8 +104,17 @@ let hud, cap, cursor, startLang = "en";
 const ui = { hud: false, cap: false };
 
 // ---------- helpers (one set per scene run: an aborted scene stops at its next await) ----------
-function helpers(tk) {
+/** `dur`: how long the step's line lasts (ms, real time); `text`: the line, so actions can wait for its words. */
+function helpers(tk, dur = 0, text = "") {
   const live = () => { if (tk.dead) throw new Abort(); };
+  const t0 = Date.now();
+  /** Wait until `frac` (0–1) of the line has been spoken (returns at once if that moment has passed). */
+  const at = async (frac) => {
+    const end = t0 + frac * dur;
+    for (;;) { live(); const left = end - Date.now(); if (left <= 0) return; await sleep(Math.min(200, left)); }
+  };
+  /** Wait until the words `phrase` of the line. */
+  const atWords = (phrase) => at(fracOf(text, phrase));
   const wait = async (ms) => { await sleep(ms * SPEED); live(); };
   /** Polls fn() until it returns something truthy, or the timeout (ms, real time) passes: then returns null. */
   const until = async (fn, timeout = 10000, every = 150) => {
@@ -155,64 +185,116 @@ function helpers(tk) {
     $("#main")?.focus({ preventScroll: true });
     await wait(300);
   };
-  return { live, wait, until, scrollY, scrollTo, scrollBox, point, click, type, ring, go };
+  return { live, wait, until, scrollY, scrollTo, scrollBox, point, click, type, ring, go, at, atWords, dur, text };
 }
 
 // ---------- scenes ----------
-async function welcome(h) {
-  await h.go("trust");
-  await h.wait(1800);
-  await h.scrollTo($(".wl-tiles"), { block: "center", ms: 2600 });
-  await h.wait(2500);
+/** Private AI: ask Chrome to get it ready if it is not yet (call from a key press or a click: a user gesture). */
+function prepareAI() {
+  if (!["ready", "downloading", "unavailable"].includes(app.ctx.device.state)) app.ctx.ai.prepareDeviceModel?.().catch(() => {});
 }
 
-async function privateAI(h) {
-  if (location.hash !== "#trust") await h.go("trust");
-  await h.scrollY(0, 1200);
-  await h.point($("#ai-pill"));
-  await h.ring($("#ai-pill"), 3000);
-  // The offline line: the presenter switches off Wi-Fi now, and the app's own line and banner change by themselves.
-  await h.scrollTo($("#trust-net"), { block: "center", ms: 1800 });
-  await h.ring($("#trust-net .trust-live") || $("#trust-net"), 3000);
+// Ana's sample, loaded in the background from the start of scene 2 (the same code path as the documents card's sample
+// button: demo.js files → intake's addFiles), so it is read by the time scene 4 starts.
+let sampleP = null;
+function ensureSample() {
+  if (docsList().length) return Promise.resolve();
+  if (!sampleP) {
+    prepareAI();
+    sampleP = (async () => {
+      const [{ demoDocuments }, { addFiles }] = await Promise.all([import("./demo.js"), import("./intake/intake.js")]);
+      await addFiles(await demoDocuments(), app.ctx.ai);
+    })().catch((e) => { console.warn("tour: the sample could not be loaded", e); sampleP = null; });
+  }
+  return sampleP;
+}
+const reading = () => docsList().some((d) => d.status === "reading" || d.status === "waiting");
+
+async function opening(h) {
+  await h.go("trust"); // the welcome screen from the top, still
+  await h.at(1);
+}
+
+/** Scene 2: quick cuts through an area's pages, spread over the line, each with a little scroll. */
+function areas(routes) {
+  return async function area(h) {
+    if (routes[0] === "work") ensureSample();
+    const slot = h.dur / routes.length;
+    const ms = Math.min(1600, (slot * 0.45) / SPEED);
+    for (let i = 0; i < routes.length; i++) {
+      await h.go(routes[i]);
+      await h.wait(250);
+      const triage = routes[i] === "work" && $("#tr-card"); // Work overview: the inbox triage in view
+      if (triage) await h.scrollTo(triage, { ms });
+      else await h.scrollY(window.scrollY + 200, ms);
+      await h.at((i + 1) / routes.length);
+    }
+  };
+}
+
+let sawLangDlg = false;
+async function privateHybrid(h) {
+  await h.go("trust");
+  const pill = $("#ai-pill");
+  await h.point(pill);
+  pill?.classList.add("tour-ring");
+  try { await h.wait(1500); await h.atWords("Almost every AI call"); } finally { pill?.classList.remove("tour-ring"); }
+  await h.point($("#log-btn"));
+  app.openLog(true); // the privacy log with its donut, for the rest of the line
+  raise();
+  await h.wait(1500);
+  await h.atWords("The app is available");
+  app.openLog(false);
+  await h.wait(300);
+  app.ctx.openLangDialog?.(); // "four languages": the dialog, closed again without choosing
+  raise();
+  const dlg = $("dialog.lang-dlg[open]");
+  sawLangDlg = !!dlg;
+  await h.wait(1600);
+  await h.at(1);
+  dlg?.close();
+}
+
+async function bridge(h) {
+  await h.go("passport");
+  await h.at(1);
+}
+
+/** Before scene 4: Ana's sample is added and read (real Gemini Nano can take a while; continue after the timeouts). */
+async function documentsReady(h) {
+  let added = !!docsList().length;
+  if (!added) ensureSample().then(() => { added = true; });
+  await h.until(() => added, 120000, 300);
+  await h.until(() => docsList().length && !reading(), 120000, 400);
 }
 
 async function documents(h) {
   await h.go("documents");
-  await h.until(() => $("#demo-docs"), 5000);
-  // Like the passport's sample button: ask Chrome to get private AI ready if it is not yet (a key press is a user gesture).
-  if (!["ready", "downloading", "unavailable"].includes(app.ctx.device.state)) app.ctx.ai.prepareDeviceModel?.().catch(() => {});
-  if (!docsList().length) {
-    // The documents card's own sample button (same code path as a person clicking it).
-    await h.scrollTo($("#demo-docs"), { block: "center", ms: 900 });
-    await h.click($("#demo-docs"));
-  }
   const card = await h.until(() => (docsList().length && $("#docs-card:not([hidden]) li.doc")) && $("#docs-card"), 20000);
   if (card) {
-    await h.wait(600);
     await h.scrollTo(card, { ms: 1400 });
-    // Gently down the list while items turn green, then back to its top.
+    const dev = $("#docs .badge.device");
+    if (dev) { await h.point(dev); await h.ring(dev, 1800); }
     const list = $("#docs");
     if (list) {
       const r = list.getBoundingClientRect();
-      await h.scrollY(window.scrollY + r.bottom - window.innerHeight + 80, 9000);
-      await h.wait(800);
+      await h.scrollY(window.scrollY + r.bottom - window.innerHeight + 80, 5000);
     }
   }
-  const busy = () => docsList().some((d) => d.status === "reading" || d.status === "waiting");
-  await h.until(() => !busy(), 120000, 400); // timeout: continue anyway
-  await h.wait(600);
+  await h.atWords("Code adds up");
   const checks = await h.until(() => $("#checks-card:not([hidden])"), 20000);
   if (!checks) return;
   await h.scrollTo(checks, { ms: 1800 });
-  await h.wait(1200);
+  await h.atWords("When names differ");
   const tip = $("#checks-card .lvl-btn");
   if (tip) {
     await h.scrollTo(tip, { block: "center", ms: 900 });
     await h.click(tip);
     await h.wait(3000);
+    await h.at(0.97);
     if (tip.closest(".itip")?.classList.contains("open")) tip.click();
   }
-  await h.wait(500);
+  await h.wait(400);
 }
 
 let landlord = null;
@@ -275,90 +357,49 @@ function closeLandlord() { if (landlord?.open) landlord.close(); landlord?.remov
 /** No page scroll behind a full overlay (and a page-sized screenshot shows the overlay, not the page under it). */
 function lockPage(on) { document.documentElement.classList.toggle("tour-locked", on); window.__smokeViewportShot = on; }
 
-async function coverLetter(h) {
-  closeLandlord();
-  if (location.hash !== "#passport") await h.go("passport");
-  const write = await h.until(() => $("#cl-write"), 20000);
-  if (!write) return;
-  await h.wait(500);
-  await h.scrollTo($("#cl-card"), { ms: 1600 });
-  await h.wait(800);
-  await h.click(write);
-  const rc = await h.until(() => $("dialog.receipt[open] #rc-approve") && $("dialog.receipt[open]"), 10000);
-  if (!rc) return;
-  raise();
-  await h.wait(1500);
-  await h.scrollBox(rc, rc.scrollHeight, 4500);
-  await h.wait(1200);
-  await h.click(rc.querySelector("#rc-approve"));
-  const result = await h.until(() => $("#cl-out .cl-result") || $("#cl-out .state-msg"), 60000, 300);
-  if (!result) return;
-  await h.wait(600);
-  await h.scrollTo($("#cl-out"), { ms: 1600 });
-  await h.wait(800);
-  const badge = $("#cl-out .badge");
-  if (badge) { await h.point(badge); await h.ring(badge, 2500); }
-}
-
-async function moneyWork(h) {
-  await h.go("extras");
-  await h.wait(1200);
-  await h.scrollY(260, 1600);
-  await h.wait(1600);
-  await h.go("money-taxes");
-  await h.wait(1200);
-  await h.scrollY(220, 1400);
-  await h.wait(1600);
-  await h.go("money-accountant");
-  const room = await h.until(() => $("#rr-card"), 8000);
-  await h.wait(900);
-  await h.scrollTo(room, { ms: 1800 });
-  await h.wait(2200);
-  await h.go("clients");
-  await h.wait(1200);
-  await h.scrollY(200, 1400);
-  await h.wait(1600);
-  await h.go("invoices");
-  await h.wait(1200);
-  await h.scrollY(200, 1400);
-  await h.wait(1600);
-}
-
 async function phoneLang(h) {
+  closeLandlord();
   await h.go("documents");
   const add = await h.until(() => $("#phone-add"), 5000);
   if (add) {
+    // The phone capture dialog (its QR) for the first half of the line.
     await h.scrollTo(add, { block: "center", ms: 1000 });
     await h.click(add);
     const dlg = await h.until(() => $("dialog.phone-dlg .pc-qr svg") && $("dialog.phone-dlg"), 15000);
     raise();
-    await h.wait(4000);
+    await h.wait(1500);
+    await h.at(0.5);
     const close = (dlg || $("dialog.phone-dlg"))?.querySelector("#pc-close");
     if (close) await h.click(close);
-    await h.wait(600);
+    await h.wait(500);
   }
-  // Português without reloading, the way the language checks do it; then back.
+  // Português without reloading, the way the language checks do it; the passport for a moment; then back.
   const other = startLang === "pt" ? "en" : "pt";
   await useLang(other); app.repaintAll();
   await h.go("passport");
   await h.until(() => $("#pp-card:not([hidden])"), 8000);
   window.__tourSawLang = { lang: currentLang(), title: $(".view-title")?.textContent || "" };
-  await h.wait(3000);
+  await h.wait(2500);
+  await h.at(0.95);
   await useLang(startLang); app.repaintAll();
   await h.go("passport");
-  await h.wait(1000);
+  await h.wait(600);
 }
 
 let endCard = null;
-async function privacyLog(h) {
+async function whyTrust(h) {
   closeEnd();
-  await h.point($("#log-btn"));
-  await h.wait(200);
-  app.openLog(true);
-  await h.wait(4000);
-  await h.point($("#drawer-close"));
-  app.openLog(false);
-  await h.wait(700);
+  await h.go("trust");
+  await h.wait(500);
+  await h.scrollTo($("#wl-trust-h"), { ms: 2200 }); // "Why you can trust it" and its cards
+  await h.atWords("a passkey");
+  await h.scrollTo($("#lk-card"), { block: "center", ms: 1600 }); // the passkey lock card
+  await h.atWords("Quiet Proof: prove");
+  showEnd(); // the tagline: logo, name and tagline
+  await h.at(1);
+}
+function showEnd() {
+  closeEnd();
   endCard = document.createElement("dialog");
   endCard.className = "tour-end";
   endCard.setAttribute("aria-label", "Quiet Proof");
@@ -385,20 +426,81 @@ async function cleanup() {
   if (currentLang() !== startLang) { await useLang(startLang); app.repaintAll(); app.show(); }
 }
 
-/** Runs scene n (1–8). A scene already running is stopped first. Resolves when the scene ends. */
-async function runScene(n) {
-  n = Math.max(1, Math.min(SCENES.length, n));
+const ran = []; // ids of the steps that ran to their end (the checks read it)
+/**
+ * Runs step n (1–11). A step already running is stopped first. Resolves when the step ends.
+ * `dur`: the line's length (ms; autoplay passes the clip's); `onStart`: called after the clean-up and the step's prep,
+ * right before its actions (autoplay starts the voice there).
+ */
+async function runScene(n, { dur = null, onStart = null } = {}) {
+  n = Math.max(1, Math.min(STEPS.length, n));
   if (token) { token.dead = true; await running?.catch(() => {}); }
   const tk = { dead: false };
   token = tk; at = n;
   paintHud(true);
-  const [, fn] = SCENES[n - 1];
+  const step = STEPS[n - 1];
   running = (async () => {
     await cleanup();
-    await fn(helpers(tk));
+    if (step.prep) await step.prep(helpers(tk));
+    if (tk.dead) throw new Abort();
+    onStart?.();
+    await step.run(helpers(tk, dur ?? estimate(step.text) * SPEED, step.text));
+    ran.push(step.id);
   })();
-  try { await running; } catch (e) { if (!(e instanceof Abort)) console.warn("tour scene", n, e); }
+  try { await running; } catch (e) { if (!(e instanceof Abort)) console.warn("tour scene", step.id, e); }
   finally { if (token === tk) { token = null; running = null; paintHud(false); } }
+}
+
+// ---------- autoplay ----------
+let auto = null; // { stopped, clip } while the autoplay runs
+async function autoplay(clips) {
+  const state = { stopped: false, clip: null };
+  auto = state;
+  try {
+    await countdown(state);
+    for (let i = 0; i < STEPS.length && !state.stopped; i++) {
+      const clip = clips[i];
+      let voice = Promise.resolve();
+      state.clip = clip;
+      await runScene(i + 1, { dur: clip.duration, onStart: () => { if (!state.stopped) voice = clip.play(); } });
+      await voice; // the line and its actions both ended
+      state.clip = null;
+      if (state.stopped) break;
+      await sleep(500);
+    }
+    if (!state.stopped) {
+      await sleep(FAST ? 200 : 1500); // the end card stays
+      doneToast();
+    }
+  } finally { auto = null; paintHud(false); }
+  return !state.stopped;
+}
+function stopAutoplay() {
+  if (!auto) return;
+  auto.stopped = true;
+  auto.clip?.stop();
+  if (token) token.dead = true;
+}
+/** 3-2-1 in the middle of the screen (time to start the recorder), then it fades out completely. */
+async function countdown(state) {
+  const c = pop("tour-count");
+  showPop(c, true);
+  for (const n of [3, 2, 1]) {
+    if (state.stopped) break;
+    c.textContent = String(n);
+    await sleep(FAST ? 150 : 1000);
+  }
+  c.classList.add("out");
+  await sleep(FAST ? 60 : 500);
+  showPop(c, false); c.remove();
+  await sleep(FAST ? 0 : 300);
+}
+function doneToast() {
+  const d = pop("tour-done");
+  d.textContent = "Done — stop recording";
+  showPop(d, true);
+  window.__tourDone = true;
+  setTimeout(() => { showPop(d, false); d.remove(); }, 2000);
 }
 
 // ---------- presenter HUD, captions, cursor ----------
@@ -416,8 +518,8 @@ function raise() {
   for (const [d, on] of [[hud, ui.hud], [cap, ui.cap], [cursor, !!cursor && !cursor.hidden]]) if (d && on) { showPop(d, false); showPop(d, true); }
 }
 function paintHud(busy = !!token) {
-  const name = at ? SCENES[at - 1][0] : "Ready";
-  hud.innerHTML = `<b>${at ? `Scene ${at}/${SCENES.length} · ${name}` : "Tour ready · press → to start"}${busy ? " …" : ""}</b><span>→ next · ← back · H hide · C captions</span>`;
+  const name = at ? `${STEPS[at - 1].id} · ${STEPS[at - 1].name}` : "Ready";
+  hud.innerHTML = `<b>${at ? `Step ${at}/${STEPS.length} · ${name}` : "Tour ready · press → to start"}${busy ? " …" : ""}</b><span>${auto ? "Autoplay · Esc stops" : "→ next · ← back"} · H hide · C captions</span>`;
   cap.textContent = at ? name : "";
   showPop(hud, ui.hud);
   showPop(cap, ui.cap && !!at);
@@ -425,11 +527,20 @@ function paintHud(busy = !!token) {
 
 function onKey(e) {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (document.querySelector("dialog.tv-start[open]")) return; // the autoplay start overlay: its own fields and buttons
   const k = e.key;
   const typing = e.target?.closest?.("input, textarea, select, [contenteditable]");
+  const nav = ["ArrowRight", "PageDown", " ", "Spacebar", "ArrowLeft", "PageUp"].includes(k);
+  if (auto && (k === "Escape" || nav)) {
+    // Autoplay: Esc stops it (then → and ← work as in the manual tour); the arrows do nothing meanwhile.
+    e.preventDefault(); e.stopPropagation();
+    if (k === "Escape") stopAutoplay();
+    return;
+  }
   if (k === "ArrowRight" || k === "PageDown" || k === " " || k === "Spacebar") {
     e.preventDefault(); e.stopPropagation();
-    if (token || at >= SCENES.length) return; // a scene is running: let it finish (← stops it)
+    if (token || at >= STEPS.length) return; // a scene is running: let it finish (← stops it)
+    if (!at) prepareAI(); // a key press: Chrome lets private AI start getting ready
     runScene(at + 1);
   } else if (k === "ArrowLeft" || k === "PageUp") {
     e.preventDefault(); e.stopPropagation();
@@ -447,15 +558,16 @@ const QUIET = [/^Loading .*sample/, /^This is the passport/, /^Sample added/, /^
 const snack = (text) => (QUIET.some((r) => r.test(String(text))) ? 0 : 1800);
 
 // ---------- start ----------
+let autoRun = null; // the autoplay's promise, once ▶ Play was pressed
 export async function startTour(deps) {
   app = deps;
   startLang = currentLang();
   if (params.get("fresh") === "1") {
-    // Reset demo (clear data, keep language and theme), then reload into ?tour=1 without "fresh".
+    // Reset demo (clear data, keep language, theme and the tour's voice settings), then reload into ?tour=1 without "fresh".
     const { resetDemo } = await import("./views/reset.js");
     params.delete("fresh");
     history.replaceState(null, "", `${location.pathname}?${params}#trust`);
-    await resetDemo({ delay: 50 });
+    await resetDemo({ delay: 50, keep: ["quietproof.tour.elevenKey", "quietproof.tour.voice"] });
     await new Promise(() => {}); // the page reloads
   }
   globalThis.__qpTourSnack = snack;
@@ -474,49 +586,103 @@ export async function startTour(deps) {
 
   // Hooks for the automated checks (node tools/smoke.mjs --pages index.html --query tour=1).
   const key = async (k) => { window.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })); await sleep(50); await running?.catch(() => {}); };
-  window.__tour = { runScene, scene: () => at, key };
-  const auto = AUTO ? (async () => { for (let i = 1; i <= SCENES.length; i++) await runScene(i); })() : null;
+  window.__tour = { runScene, scene: () => at, key, steps: STEPS.map((s) => s.id), ran };
   const need = (ok, what) => { if (!ok) throw new Error(`tour check: ${what}`); };
-  window.__smokeScreens = AUTO ? [{ name: "tour-auto", show: async () => { await auto; need(document.querySelector("dialog.tour-end[open]"), "no end card after the automatic run"); } }] : [
-    { name: "tour-1-welcome", show: async () => {
+  const id = () => (at ? STEPS[at - 1].id : "");
+  const allRan = () => STEPS.every((s) => ran.includes(s.id));
+
+  if (AUTOPLAY) {
+    const overlay = (async () => {
+      const { startOverlay } = await import("./tour-voice.js");
+      const res = await startOverlay({ lines: LINES, mock: app.ctx.aiMode === "mock", preferSilent: AUTO, onGesture: prepareAI });
+      lockPage(!!endCard || !!landlord);
+      if (res) { autoRun = autoplay(res.clips); await autoRun; }
+    })().catch((e) => console.warn("tour autoplay:", e));
+    // A dry run outside the checks presses Play by itself.
+    if (AUTO && !window.__smoke) setTimeout(() => document.querySelector("dialog.tv-start #tv-play")?.click(), 800);
+    window.__smokeScreens = [
+      { name: "tour-autoplay-start", show: async () => {
+        const end = Date.now() + 8000;
+        while (!document.querySelector("dialog.tv-start[open]") && Date.now() < end) await sleep(100);
+        const d = document.querySelector("dialog.tv-start[open]");
+        need(d, "no start overlay");
+        need(d.querySelector('input[value="silent"]')?.checked, "the silent test voice is not chosen in the automated run");
+        need(d.querySelector("#tv-voice").value === "21m00Tcm4TlvDq8ikWAM" && d.querySelector("#tv-model").value === "eleven_multilingual_v2", "voice defaults");
+        need(!d.querySelector("#tv-key").value, "an API key is filled in during the checks");
+      } },
+      { name: "tour-autoplay-end", show: async () => {
+        document.querySelector("dialog.tv-start #tv-play").click();
+        const end = Date.now() + 30000;
+        while (!autoRun && Date.now() < end) await sleep(100);
+        need(autoRun, "▶ Play did not start the autoplay");
+        need(!document.querySelector("dialog.tv-start"), "the start overlay is still there during the autoplay");
+        const finished = await autoRun;
+        await overlay;
+        need(finished && allRan(), `not every step ran (${ran.join(", ")})`);
+        need(document.querySelector("dialog.tour-end[open] .logo"), "no end card at the end of the autoplay");
+        need(window.__tourDone, "no Done toast");
+        need(!document.querySelector(".tour-count"), "the countdown is still there");
+        need(!hud.matches(":popover-open") && !cap.matches(":popover-open"), "the HUD or the caption showed without H / C");
+        need(currentLang() === startLang && $("#drawer").hidden, "the language or the privacy log was not put back");
+      } },
+    ];
+    return;
+  }
+
+  const dry = AUTO ? (async () => { for (let i = 1; i <= STEPS.length; i++) await runScene(i); })() : null;
+  window.__smokeScreens = AUTO ? [{ name: "tour-auto", show: async () => {
+    await dry;
+    need(allRan(), `not every step ran (${ran.join(", ")})`);
+    need(document.querySelector("dialog.tour-end[open]"), "no end card after the automatic run");
+  } }] : [
+    { name: "tour-1-opening", show: async () => {
       need(!document.getElementById("onpage")?.open, "the On this page list is open during the tour");
       await key("ArrowRight");
-      need(at === 1 && location.hash === "#trust", "→ did not run scene 1");
+      need(id() === "1" && location.hash === "#trust", "→ did not run scene 1");
       await key("h"); await key("c");
-      need(hud.matches(":popover-open") && cap.matches(":popover-open") && /Scene 1\/8/.test(hud.textContent), "H / C did not show the HUD and the caption");
+      need(hud.matches(":popover-open") && cap.matches(":popover-open") && /Step 1\/11/.test(hud.textContent), "H / C did not show the HUD and the caption");
     } },
-    { name: "tour-3-documents", show: async () => {
+    { name: "tour-2-areas", show: async () => {
       await key("c");
-      await key("ArrowRight"); need(at === 2, "→ did not run scene 2");
-      await key("ArrowRight"); need(at === 3 && location.hash === "#documents", "→ did not run scene 3");
-      need(docsList().length > 0 && !docsList().some((d) => ["reading", "waiting"].includes(d.status)), "the sample was not read");
+      for (const [want, hash] of [["2a", "#time"], ["2b", "#confirmations"], ["2c", "#marketplace"], ["2d", "#news"]]) {
+        await key("ArrowRight");
+        need(id() === want && location.hash === hash, `→ did not run scene ${want} (at ${id()}, ${location.hash})`);
+      }
+      need(sampleP || docsList().length, "Ana's sample did not start loading in scene 2");
+    } },
+    { name: "tour-3-private", show: async () => {
+      await key("ArrowRight");
+      need(id() === "3" && sawLangDlg, "scene 3 did not show the language dialog");
+      need($("#drawer").hidden && !document.querySelector("dialog.lang-dlg[open]") && currentLang() === startLang, "the log or the language dialog was left open");
+      await key("ArrowRight");
+      need(id() === "bridge" && location.hash === "#passport", "→ did not run the bridge");
+    } },
+    { name: "tour-4-documents", show: async () => {
+      await key("ArrowRight");
+      need(id() === "4" && location.hash === "#documents", "→ did not run scene 4");
+      need(docsList().length > 0 && !reading(), "the sample was not read");
       need(document.getElementById("pk-nudge") === null, "the passkey reminder is shown during the tour");
       const n = docsList().length;
-      await key("ArrowLeft"); need(at === 2, "← did not go back to scene 2");
-      await key("ArrowRight"); need(at === 3 && docsList().length === n, "re-running scene 3 changed the documents");
+      await key("ArrowLeft"); need(id() === "bridge", "← did not go back to the bridge");
+      await key("ArrowRight"); need(id() === "4" && docsList().length === n, "re-running scene 4 changed the documents");
     } },
-    { name: "tour-4-landlord", show: async () => {
+    { name: "tour-5-landlord", show: async () => {
       await key("ArrowRight");
       const f = document.querySelector("dialog.tour-land[open] iframe");
       need(f && f.contentDocument?.querySelector(".fact .itip-btn"), "no landlord view with the passport");
       need(document.querySelectorAll("dialog.tour-land").length === 1, "more than one landlord overlay");
       need(/#pp-|verify\.html/.test(f.src) && (document.getElementById("pp-rent")?.value === "1500"), "the rent was not typed");
     } },
-    { name: "tour-5-letter", show: async () => {
-      await key("ArrowRight");
+    { name: "tour-6-language", show: async () => {
+      await key("ArrowRight"); need(id() === "6", "→ did not run scene 6");
       need(!document.querySelector("dialog.tour-land"), "the landlord overlay is still open");
-      need(document.querySelector("#cl-out .cl-result .badge"), "no cover letter with its badge");
-    } },
-    { name: "tour-7-language", show: async () => {
-      await key("ArrowRight"); need(at === 6, "→ did not run scene 6");
-      await key("ArrowRight"); need(at === 7, "→ did not run scene 7");
       need(window.__tourSawLang?.lang === "pt" && window.__tourSawLang.title !== "Income passport", "the passport was not shown in Português");
       need(currentLang() === startLang && !document.querySelector("dialog.phone-dlg"), "the language or the phone dialog was not put back");
     } },
-    { name: "tour-8-end", show: async () => {
+    { name: "tour-7-end", show: async () => {
       await key("ArrowRight");
-      need(document.querySelector("dialog.tour-end[open] .logo") && $("#drawer").hidden, "no end card");
-      await key("ArrowRight"); need(at === 8 && document.querySelector("dialog.tour-end[open]"), "→ after the last scene changed something");
+      need(id() === "7" && document.querySelector("dialog.tour-end[open] .logo") && $("#drawer").hidden, "no end card");
+      await key("ArrowRight"); need(at === STEPS.length && document.querySelector("dialog.tour-end[open]"), "→ after the last scene changed something");
     } },
   ];
 }

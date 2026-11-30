@@ -9,9 +9,9 @@ import { eraseLocalData } from "../lock/lock.js";
 // Kept: the person's language and theme; and, in test mode, the local stand-in for the server (what other people open).
 export const KEEP = ["quietproof.lang", "quietproof.theme", "quietproof.mockcloud.v1"];
 
-/** Erase and reload on the welcome screen. `delay` (ms) lets the caller finish first (the smoke check). */
-export async function resetDemo({ delay = 150 } = {}) {
-  await eraseLocalData({ keep: KEEP });
+/** Erase and reload on the welcome screen. `delay` (ms) lets the caller finish first (the smoke check); `keep`: more keys to keep. */
+export async function resetDemo({ delay = 150, keep = [] } = {}) {
+  await eraseLocalData({ keep: [...KEEP, ...keep] });
   history.replaceState(null, "", `${location.pathname}${location.search}#trust`);
   setTimeout(() => location.reload(), delay);
 }
